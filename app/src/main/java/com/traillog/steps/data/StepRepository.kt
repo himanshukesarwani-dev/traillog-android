@@ -1,0 +1,400 @@
+package com.traillog.steps.data
+
+import android.content.Context
+import com.traillog.steps.widget.TrailLogWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+class StepRepository private constructor(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val db = StepDatabaseHelper(appContext)
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
+    private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val realtimeSyncClient = SupabaseSyncClient()
+    @Volatile
+    private var lastRealtimePushMs: Long = 0L
+    @Volatile
+    private var trailingPushJob: Job? = null
+
+    private val _entries = MutableStateFlow<List<DailyStepEntry>>(emptyList())
+    val entries: StateFlow<List<DailyStepEntry>> = _entries.asStateFlow()
+
+    private val _walks = MutableStateFlow<List<WalkSession>>(emptyList())
+    val walks: StateFlow<List<WalkSession>> = _walks.asStateFlow()
+
+    private val _liveWalk = MutableStateFlow(LiveWalkSnapshot())
+    val liveWalk: StateFlow<LiveWalkSnapshot> = _liveWalk.asStateFlow()
+
+    private val _dailyGoal = MutableStateFlow(loadGoal())
+    val dailyGoal: StateFlow<Int> = _dailyGoal.asStateFlow()
+
+    private val _trackingEnabled = MutableStateFlow(loadTrackingEnabled())
+    val trackingEnabled: StateFlow<Boolean> = _trackingEnabled.asStateFlow()
+
+    private val _darkTheme = MutableStateFlow(loadDarkTheme())
+    val darkTheme: StateFlow<Boolean> = _darkTheme.asStateFlow()
+
+    private val _cloudConfig = MutableStateFlow(loadCloudConfig())
+    val cloudConfig: StateFlow<CloudConfig> = _cloudConfig.asStateFlow()
+
+    @Volatile
+    private var inVehicleMode: Boolean = false
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        synchronized(lock) {
+            _entries.value = db.getAllEntries()
+            _walks.value = db.getAllWalkSessions()
+        }
+        TrailLogWidgetProvider.requestUpdate(appContext)
+    }
+
+    fun setInVehicle(inVehicle: Boolean) {
+        inVehicleMode = inVehicle
+    }
+
+    fun isInVehicle(): Boolean = inVehicleMode
+
+    fun recordHardwareSensorReading(totalStepsSinceBoot: Float): Int {
+        val addedDelta: Int
+        synchronized(lock) {
+            val today = LocalDate.now().toString()
+            val lastVal = prefs.getFloat(KEY_LAST_SENSOR, -1f)
+
+            val rawDelta = when {
+                lastVal < 0f -> 0
+                totalStepsSinceBoot >= lastVal -> (totalStepsSinceBoot - lastVal).toInt()
+                else -> totalStepsSinceBoot.toInt().coerceAtLeast(0)
+            }
+
+            prefs.edit()
+                .putFloat(KEY_LAST_SENSOR, totalStepsSinceBoot)
+                .putString(KEY_LAST_DATE, today)
+                .apply()
+
+            // Suppress bumpy vehicle / cycling vibrations from counting as walking steps
+            addedDelta = if (inVehicleMode) 0 else rawDelta
+            if (addedDelta > 0 || db.getEntry(today) == null) {
+                db.incrementStepsForDate(today, addedDelta)
+                _entries.value = db.getAllEntries()
+            }
+        }
+        if (addedDelta > 0) {
+            TrailLogWidgetProvider.requestUpdate(appContext)
+            scheduleRealtimePush()
+        }
+        return addedDelta
+    }
+
+    private fun scheduleRealtimePush() {
+        val cfg = _cloudConfig.value
+        if (!cfg.isConfigured) return
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastRealtimePushMs
+        if (elapsed >= REALTIME_PUSH_MIN_INTERVAL_MS) {
+            lastRealtimePushMs = now
+            trailingPushJob?.cancel()
+            realtimeScope.launch { pushTodayToCloud(cfg) }
+        } else if (trailingPushJob?.isActive != true) {
+            val waitMs = REALTIME_PUSH_MIN_INTERVAL_MS - elapsed
+            trailingPushJob = realtimeScope.launch {
+                delay(waitMs)
+                lastRealtimePushMs = System.currentTimeMillis()
+                pushTodayToCloud(_cloudConfig.value)
+            }
+        }
+    }
+
+    private suspend fun pushTodayToCloud(cfg: CloudConfig) {
+        if (!cfg.isConfigured) return
+        val today = LocalDate.now().toString()
+        val todaySteps: Int
+        val todayMeters: Double
+        synchronized(lock) {
+            todaySteps = _entries.value.firstOrNull { it.date == today }?.steps ?: 0
+            todayMeters = _walks.value.filter { it.date == today }.sumOf { it.distanceMeters }
+        }
+        realtimeSyncClient.syncTodayRealtime(cfg, today, todaySteps, todayMeters)
+    }
+
+    fun updateLiveWalk(snapshot: LiveWalkSnapshot) {
+        _liveWalk.value = snapshot
+    }
+
+    fun saveWalkSession(session: WalkSession) {
+        synchronized(lock) {
+            db.insertWalkSession(session)
+            _walks.value = db.getAllWalkSessions()
+        }
+        TrailLogWidgetProvider.requestUpdate(appContext)
+        scheduleRealtimePush()
+    }
+
+    fun deleteWalkSession(walkId: Long) {
+        synchronized(lock) {
+            db.deleteWalkSession(walkId)
+            _walks.value = db.getAllWalkSessions()
+        }
+    }
+
+    fun saveNote(date: String, note: String, tag: WalkTag) {
+        synchronized(lock) {
+            db.updateNoteAndTag(date, note, tag)
+            _entries.value = db.getAllEntries()
+        }
+    }
+
+    fun deleteEntry(date: String) {
+        synchronized(lock) {
+            db.deleteEntry(date)
+            _entries.value = db.getAllEntries()
+            _walks.value = db.getAllWalkSessions()
+        }
+        TrailLogWidgetProvider.requestUpdate(appContext)
+    }
+
+    fun setDailyGoal(goal: Int) {
+        val clamped = goal.coerceIn(500, 100_000)
+        prefs.edit().putInt(KEY_DAILY_GOAL, clamped).apply()
+        _dailyGoal.value = clamped
+        TrailLogWidgetProvider.requestUpdate(appContext)
+    }
+
+    fun setTrackingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TRACKING_ENABLED, enabled).apply()
+        _trackingEnabled.value = enabled
+    }
+
+    fun setDarkTheme(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+        _darkTheme.value = enabled
+    }
+
+    fun updateCloudConfig(supabaseUrl: String, supabaseAnonKey: String, athleteName: String) {
+        val cleanUrl = supabaseUrl.trim().trimEnd('/')
+        val cleanKey = supabaseAnonKey.trim()
+        val cleanName = athleteName.trim().ifBlank { "Runner" }
+        prefs.edit()
+            .putString(KEY_SUPABASE_URL, cleanUrl)
+            .putString(KEY_SUPABASE_KEY, cleanKey)
+            .putString(KEY_ATHLETE_NAME, cleanName)
+            .apply()
+        _cloudConfig.value = _cloudConfig.value.copy(
+            supabaseUrl = cleanUrl,
+            supabaseAnonKey = cleanKey,
+            athleteName = cleanName
+        )
+    }
+
+    fun updateAthleteName(athleteName: String) {
+        val cleanName = athleteName.trim().ifBlank { "Runner" }
+        prefs.edit().putString(KEY_ATHLETE_NAME, cleanName).apply()
+        _cloudConfig.value = _cloudConfig.value.copy(athleteName = cleanName)
+    }
+
+    fun importJson(rawJson: String): Result<Pair<Int, Int>> = runCatching {
+        val root = JSONObject(rawJson)
+        val goal = root.optInt("dailyGoal", -1)
+        if (goal in 500..100_000) {
+            setDailyGoal(goal)
+        }
+
+        var entryCount = 0
+        var walkCount = 0
+
+        synchronized(lock) {
+            val entriesArr = root.optJSONArray("entries") ?: JSONArray()
+            for (i in 0 until entriesArr.length()) {
+                val obj = entriesArr.getJSONObject(i)
+                val date = obj.optString("date").trim()
+                if (date.isBlank()) continue
+                db.mergeImportedEntry(
+                    DailyStepEntry(
+                        date = date,
+                        steps = obj.optInt("steps", 0),
+                        note = obj.optString("note", ""),
+                        tag = WalkTag.fromLabel(obj.optString("tag", "")),
+                        updatedAt = obj.optString("updatedAt", Instant.now().toString())
+                    )
+                )
+                entryCount++
+            }
+
+            val walksArr = root.optJSONArray("walks") ?: JSONArray()
+            for (i in 0 until walksArr.length()) {
+                val obj = walksArr.getJSONObject(i)
+                val startMs = obj.optLong("startTimeMs", 0L)
+                val endMs = obj.optLong("endTimeMs", 0L)
+                if (startMs <= 0L || db.hasWalkSession(startMs, endMs)) continue
+                val ptsArr = obj.optJSONArray("points") ?: JSONArray()
+                val pts = buildList {
+                    for (j in 0 until ptsArr.length()) {
+                        val p = ptsArr.getJSONObject(j)
+                        add(
+                            RoutePoint(
+                                lat = p.getDouble("lat"),
+                                lng = p.getDouble("lng"),
+                                timestampMs = p.optLong("timestampMs", startMs)
+                            )
+                        )
+                    }
+                }
+                db.insertWalkSession(
+                    WalkSession(
+                        date = obj.optString("date"),
+                        title = obj.optString("title", "Walk"),
+                        startTimeMs = startMs,
+                        endTimeMs = endMs,
+                        steps = obj.optInt("steps", 0),
+                        distanceMeters = obj.optDouble("distanceMeters", 0.0),
+                        points = pts
+                    )
+                )
+                walkCount++
+            }
+
+            _entries.value = db.getAllEntries()
+            _walks.value = db.getAllWalkSessions()
+        }
+        TrailLogWidgetProvider.requestUpdate(appContext)
+        entryCount to walkCount
+    }
+
+    fun exportCsv(): String {
+        val goal = _dailyGoal.value
+        val list = _entries.value
+        val walksByDate = _walks.value.groupBy { it.date }
+        val sb = StringBuilder("date,steps,goal,goal_met,walks_mapped,mapped_distance_km,tag,note,updated_at\n")
+        for (e in list) {
+            val met = if (e.steps >= goal) "yes" else "no"
+            val dayWalks = walksByDate[e.date].orEmpty()
+            val mappedKm = "%.2f".format(dayWalks.sumOf { it.distanceMeters } / 1000.0)
+            sb.append(e.date).append(',')
+                .append(e.steps).append(',')
+                .append(goal).append(',')
+                .append(met).append(',')
+                .append(dayWalks.size).append(',')
+                .append(mappedKm).append(',')
+                .append(e.tag.label).append(',')
+                .append(escapeCsv(e.note)).append(',')
+                .append(e.updatedAt).append('\n')
+        }
+        return sb.toString()
+    }
+
+    fun exportJson(): String {
+        val root = JSONObject().apply {
+            put("exportedAt", Instant.now().toString())
+            put("dailyGoal", _dailyGoal.value)
+            val arr = JSONArray()
+            for (e in _entries.value) {
+                arr.put(
+                    JSONObject().apply {
+                        put("date", e.date)
+                        put("steps", e.steps)
+                        put("note", e.note)
+                        put("tag", e.tag.label)
+                        put("updatedAt", e.updatedAt)
+                    }
+                )
+            }
+            put("entries", arr)
+
+            val walksArr = JSONArray()
+            for (w in _walks.value) {
+                val pts = JSONArray()
+                for (p in w.points) {
+                    pts.put(
+                        JSONObject().apply {
+                            put("lat", p.lat)
+                            put("lng", p.lng)
+                            put("timestampMs", p.timestampMs)
+                        }
+                    )
+                }
+                walksArr.put(
+                    JSONObject().apply {
+                        put("id", w.id)
+                        put("date", w.date)
+                        put("title", w.title)
+                        put("startTimeMs", w.startTimeMs)
+                        put("endTimeMs", w.endTimeMs)
+                        put("steps", w.steps)
+                        put("distanceMeters", w.distanceMeters)
+                        put("points", pts)
+                    }
+                )
+            }
+            put("walks", walksArr)
+        }
+        return root.toString(2)
+    }
+
+    private fun escapeCsv(value: String): String {
+        return if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"${value.replace("\"", "\"\"")}\""
+        } else {
+            value
+        }
+    }
+
+    private fun loadGoal(): Int = prefs.getInt(KEY_DAILY_GOAL, 8000)
+
+    private fun loadTrackingEnabled(): Boolean = prefs.getBoolean(KEY_TRACKING_ENABLED, true)
+
+    private fun loadDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
+
+    private fun loadCloudConfig(): CloudConfig {
+        var devId = prefs.getString(KEY_DEVICE_ID, null)
+        if (devId.isNullOrBlank()) {
+            devId = UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_DEVICE_ID, devId).apply()
+        }
+        return CloudConfig(
+            supabaseUrl = prefs.getString(KEY_SUPABASE_URL, "").orEmpty(),
+            supabaseAnonKey = prefs.getString(KEY_SUPABASE_KEY, "").orEmpty(),
+            athleteName = prefs.getString(KEY_ATHLETE_NAME, "Athlete").orEmpty(),
+            deviceId = devId
+        )
+    }
+
+    companion object {
+        private const val PREFS_NAME = "traillog_prefs"
+        private const val KEY_LAST_SENSOR = "last_sensor_value"
+        private const val KEY_LAST_DATE = "last_sensor_date"
+        private const val KEY_DAILY_GOAL = "daily_goal"
+        private const val KEY_TRACKING_ENABLED = "tracking_enabled"
+        private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_SUPABASE_URL = "supabase_url"
+        private const val KEY_SUPABASE_KEY = "supabase_anon_key"
+        private const val KEY_ATHLETE_NAME = "athlete_name"
+        private const val KEY_DEVICE_ID = "device_uuid"
+        private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
+
+        @Volatile
+        private var instance: StepRepository? = null
+
+        fun getInstance(context: Context): StepRepository {
+            return instance ?: synchronized(this) {
+                instance ?: StepRepository(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+}

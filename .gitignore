@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.apk
+*.ap_
+*.aab
+.idea/
+*.iml
+.DS_Store
+
+# Design review/decision scratch artifacts
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/refs/
+.impeccable/review/

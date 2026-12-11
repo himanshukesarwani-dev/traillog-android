@@ -1,0 +1,742 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T21:52:06Z",
+  "title": "Design System: TrailLog",
+  "extensions": {
+    "colorMeta": {
+      "ink-primary": {
+        "role": "primary",
+        "displayName": "Primary Ink (Putty Cream)",
+        "canonical": "#EDEAE2",
+        "tonalRamp": [
+          "#24221E",
+          "#45423B",
+          "#6B675E",
+          "#948F84",
+          "#B9B4A8",
+          "#D5D0C5",
+          "#EDEAE2",
+          "#F8F7F3"
+        ]
+      },
+      "vermilion": {
+        "role": "primary",
+        "displayName": "Luminous Vermilion",
+        "canonical": "#E8643D",
+        "tonalRamp": [
+          "#3B1206",
+          "#631F0B",
+          "#912F12",
+          "#BD421D",
+          "#E8643D",
+          "#F0896A",
+          "#F8B8A4",
+          "#FDE7E0"
+        ]
+      },
+      "on-vermilion": {
+        "role": "primary",
+        "displayName": "On-Vermilion Charcoal",
+        "canonical": "#161513",
+        "tonalRamp": [
+          "#0D0C0B",
+          "#161513",
+          "#2C2A26",
+          "#4A463F",
+          "#6E685E",
+          "#969085",
+          "#C5C0B5",
+          "#EDEAE2"
+        ]
+      },
+      "vermilion-route": {
+        "role": "primary",
+        "displayName": "Route Vermilion (Dark)",
+        "canonical": "#E8643D",
+        "tonalRamp": [
+          "#3B1206",
+          "#631F0B",
+          "#912F12",
+          "#BD421D",
+          "#E8643D",
+          "#F0896A",
+          "#F8B8A4",
+          "#FDE7E0"
+        ]
+      },
+      "vermilion-tint": {
+        "role": "primary",
+        "displayName": "Vermilion Tint (Dark)",
+        "canonical": "#3B2017",
+        "tonalRamp": [
+          "#1D0F0B",
+          "#3B2017",
+          "#5C3224",
+          "#824632",
+          "#AB5D43",
+          "#CE856C",
+          "#E7B8A8",
+          "#F7E5DF"
+        ]
+      },
+      "forest-green": {
+        "role": "tertiary",
+        "displayName": "Forest Green (Dark)",
+        "canonical": "#42B87D",
+        "tonalRamp": [
+          "#0B2618",
+          "#15452D",
+          "#206643",
+          "#2E8B5C",
+          "#42B87D",
+          "#6ECF9E",
+          "#A5E4C4",
+          "#E4F7ED"
+        ]
+      },
+      "forest-green-tint": {
+        "role": "tertiary",
+        "displayName": "Forest Green Tint (Dark)",
+        "canonical": "#193024",
+        "tonalRamp": [
+          "#0D1913",
+          "#193024",
+          "#274B38",
+          "#386B50",
+          "#4D8F6C",
+          "#76B593",
+          "#ADD6C0",
+          "#E6F3EC"
+        ]
+      },
+      "putty-ground": {
+        "role": "neutral",
+        "displayName": "Charcoal Ground",
+        "canonical": "#161513",
+        "tonalRamp": [
+          "#0D0C0B",
+          "#161513",
+          "#282622",
+          "#44403A",
+          "#68635A",
+          "#918B80",
+          "#C2BDB2",
+          "#EDEAE2"
+        ]
+      },
+      "stone-surface": {
+        "role": "neutral",
+        "displayName": "Charcoal Stone Surface",
+        "canonical": "#23211E",
+        "tonalRamp": [
+          "#12110F",
+          "#23211E",
+          "#383530",
+          "#544F48",
+          "#767067",
+          "#9D978C",
+          "#C9C3B8",
+          "#F0EDE6"
+        ]
+      },
+      "stone-elevated": {
+        "role": "neutral",
+        "displayName": "Charcoal Stone Elevated",
+        "canonical": "#2D2A26",
+        "tonalRamp": [
+          "#161513",
+          "#2D2A26",
+          "#45413B",
+          "#635E55",
+          "#868075",
+          "#ACA69B",
+          "#D4CFC5",
+          "#F4F1EB"
+        ]
+      },
+      "day-map-canvas": {
+        "role": "neutral",
+        "displayName": "Dark Map Canvas",
+        "canonical": "#1B1A17",
+        "tonalRamp": [
+          "#0E0E0C",
+          "#1B1A17",
+          "#2F2D28",
+          "#4B4840",
+          "#6D695F",
+          "#959084",
+          "#C4C0B5",
+          "#ECEAE3"
+        ]
+      },
+      "map-casing": {
+        "role": "neutral",
+        "displayName": "Map Casing Charcoal",
+        "canonical": "#161513",
+        "tonalRamp": [
+          "#0D0C0B",
+          "#161513",
+          "#282622",
+          "#44403A",
+          "#68635A",
+          "#918B80",
+          "#C2BDB2",
+          "#EDEAE2"
+        ]
+      },
+      "rule-line": {
+        "role": "neutral",
+        "displayName": "Rule Line (Dark)",
+        "canonical": "#34312C",
+        "tonalRamp": [
+          "#181714",
+          "#34312C",
+          "#4F4A43",
+          "#6E685E",
+          "#918A7E",
+          "#B5AEA2",
+          "#D9D4CA",
+          "#F4F2ED"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong (Dark)",
+        "canonical": "#4D4840",
+        "tonalRamp": [
+          "#1E1C19",
+          "#35322C",
+          "#4D4840",
+          "#6D665B",
+          "#91897D",
+          "#B6AFA3",
+          "#DAD5CB",
+          "#F4F2ED"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Stone Ink (Dark)",
+        "canonical": "#B5AFA3",
+        "tonalRamp": [
+          "#1F1E1B",
+          "#3A3833",
+          "#59554E",
+          "#7B766D",
+          "#9B958A",
+          "#B5AFA3",
+          "#D9D5CC",
+          "#F4F2EE"
+        ]
+      },
+      "ink-disabled": {
+        "role": "neutral",
+        "displayName": "Disabled Stone Ink (Dark)",
+        "canonical": "#6E695E",
+        "tonalRamp": [
+          "#191815",
+          "#33302B",
+          "#4F4B43",
+          "#6E695E",
+          "#8E897D",
+          "#B2ADA1",
+          "#D6D2C9",
+          "#F2F0EB"
+        ]
+      },
+      "crimson-error": {
+        "role": "secondary",
+        "displayName": "Crimson Error (Dark)",
+        "canonical": "#FF7272",
+        "tonalRamp": [
+          "#3B0D0D",
+          "#661919",
+          "#942727",
+          "#C43A3A",
+          "#EB5454",
+          "#FF7272",
+          "#FFA8A8",
+          "#FFE0E0"
+        ]
+      },
+      "error-container": {
+        "role": "secondary",
+        "displayName": "Error Container (Dark)",
+        "canonical": "#3E1818",
+        "tonalRamp": [
+          "#210C0C",
+          "#3E1818",
+          "#5E2525",
+          "#853535",
+          "#AD4A4A",
+          "#D17575",
+          "#EAB0B0",
+          "#FAE3E3"
+        ]
+      },
+      "on-error-container": {
+        "role": "secondary",
+        "displayName": "On-Error Container (Dark)",
+        "canonical": "#FFB4B4",
+        "tonalRamp": [
+          "#3B0E0E",
+          "#661B1B",
+          "#942B2B",
+          "#C24040",
+          "#E36B6B",
+          "#F59292",
+          "#FFB4B4",
+          "#FFE8E8"
+        ]
+      },
+      "qr-plate": {
+        "role": "neutral",
+        "displayName": "QR Plate White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#1A1A1A",
+          "#3B3B3B",
+          "#5E5E5E",
+          "#828282",
+          "#A8A8A8",
+          "#CCCCCC",
+          "#EBEBEB",
+          "#FFFFFF"
+        ]
+      },
+      "ink-primary-light": {
+        "role": "primary",
+        "displayName": "Carbon Ink (Light)",
+        "canonical": "#141412",
+        "tonalRamp": [
+          "#0D0D0B",
+          "#141412",
+          "#2B2A26",
+          "#4F4C45",
+          "#736F66",
+          "#9B968B",
+          "#C9C4B8",
+          "#EDEAE2"
+        ]
+      },
+      "vermilion-light": {
+        "role": "primary",
+        "displayName": "Burnt Vermilion (Light)",
+        "canonical": "#B32F0C",
+        "tonalRamp": [
+          "#3B0E03",
+          "#631906",
+          "#8C2409",
+          "#B32F0C",
+          "#D9441A",
+          "#EA7652",
+          "#F5B29B",
+          "#FBE5DD"
+        ]
+      },
+      "on-vermilion-light": {
+        "role": "primary",
+        "displayName": "On-Vermilion Stone Cream (Light)",
+        "canonical": "#F6F4EE",
+        "tonalRamp": [
+          "#262420",
+          "#4A463F",
+          "#706B62",
+          "#999388",
+          "#BEB9AE",
+          "#DAD5CB",
+          "#EDEAE2",
+          "#F6F4EE"
+        ]
+      },
+      "vermilion-route-light": {
+        "role": "primary",
+        "displayName": "Route Vermilion (Light)",
+        "canonical": "#D9441A",
+        "tonalRamp": [
+          "#3E1105",
+          "#6B1E08",
+          "#9A2C0D",
+          "#C23914",
+          "#D9441A",
+          "#ED7652",
+          "#F7B49D",
+          "#FCE7DF"
+        ]
+      },
+      "vermilion-tint-light": {
+        "role": "primary",
+        "displayName": "Vermilion Tint (Light)",
+        "canonical": "#F5DDD4",
+        "tonalRamp": [
+          "#3E1105",
+          "#6B1E08",
+          "#9A2C0D",
+          "#B32F0C",
+          "#D9441A",
+          "#EA8E70",
+          "#F5DDD4",
+          "#FBF2EE"
+        ]
+      },
+      "forest-green-light": {
+        "role": "tertiary",
+        "displayName": "Forest Green (Light)",
+        "canonical": "#156B41",
+        "tonalRamp": [
+          "#072416",
+          "#0C3E26",
+          "#115433",
+          "#156B41",
+          "#248A58",
+          "#52AE80",
+          "#99D3B5",
+          "#E3F4EB"
+        ]
+      },
+      "forest-green-tint-light": {
+        "role": "tertiary",
+        "displayName": "Forest Green Tint (Light)",
+        "canonical": "#D8EBE0",
+        "tonalRamp": [
+          "#072416",
+          "#0C3E26",
+          "#156B41",
+          "#2E855A",
+          "#62AC86",
+          "#9BCBB1",
+          "#D8EBE0",
+          "#EEF7F2"
+        ]
+      },
+      "putty-ground-light": {
+        "role": "neutral",
+        "displayName": "Matte Putty Ground (Light)",
+        "canonical": "#EDEAE2",
+        "tonalRamp": [
+          "#24221E",
+          "#45423B",
+          "#6B675E",
+          "#948F84",
+          "#B9B4A8",
+          "#D5D0C5",
+          "#EDEAE2",
+          "#F8F7F3"
+        ]
+      },
+      "stone-surface-light": {
+        "role": "neutral",
+        "displayName": "Warm Stone Surface (Light)",
+        "canonical": "#E2DDD3",
+        "tonalRamp": [
+          "#23211D",
+          "#433F38",
+          "#676258",
+          "#8E887C",
+          "#B2ACA0",
+          "#CCC6BA",
+          "#E2DDD3",
+          "#F5F3EE"
+        ]
+      },
+      "stone-elevated-light": {
+        "role": "neutral",
+        "displayName": "Stone Elevated (Light)",
+        "canonical": "#F6F4EE",
+        "tonalRamp": [
+          "#262420",
+          "#4A463F",
+          "#706B62",
+          "#999388",
+          "#BEB9AE",
+          "#DAD5CB",
+          "#EDEAE2",
+          "#F6F4EE"
+        ]
+      },
+      "day-map-canvas-light": {
+        "role": "neutral",
+        "displayName": "Daylight Map Canvas (Light)",
+        "canonical": "#DCE3D6",
+        "tonalRamp": [
+          "#1D2419",
+          "#384331",
+          "#58674E",
+          "#7B8D70",
+          "#A0B195",
+          "#C0CEB6",
+          "#DCE3D6",
+          "#F0F4ED"
+        ]
+      },
+      "map-casing-light": {
+        "role": "neutral",
+        "displayName": "Map Casing Cream (Light)",
+        "canonical": "#FAF8F2",
+        "tonalRamp": [
+          "#262420",
+          "#4A473F",
+          "#726D63",
+          "#9B9589",
+          "#C1BCB0",
+          "#DDD9CE",
+          "#F0EDE4",
+          "#FAF8F2"
+        ]
+      },
+      "rule-line-light": {
+        "role": "neutral",
+        "displayName": "Rule Line (Light)",
+        "canonical": "#D1CBC0",
+        "tonalRamp": [
+          "#211F1B",
+          "#3F3C35",
+          "#625D53",
+          "#878175",
+          "#ACA69A",
+          "#D1CBC0",
+          "#E6E2D9",
+          "#F6F4EF"
+        ]
+      },
+      "rule-strong-light": {
+        "role": "neutral",
+        "displayName": "Rule Strong (Light)",
+        "canonical": "#B3ACA0",
+        "tonalRamp": [
+          "#1F1D1A",
+          "#3D3A34",
+          "#5E5A51",
+          "#858074",
+          "#B3ACA0",
+          "#CEC8BD",
+          "#E4E0D7",
+          "#F5F3EE"
+        ]
+      },
+      "ink-secondary-light": {
+        "role": "neutral",
+        "displayName": "Muted Stone Ink (Light)",
+        "canonical": "#4F4C45",
+        "tonalRamp": [
+          "#171614",
+          "#2E2C28",
+          "#4F4C45",
+          "#706C63",
+          "#948F84",
+          "#B8B3A8",
+          "#DAD6CD",
+          "#F3F1EC"
+        ]
+      },
+      "ink-disabled-light": {
+        "role": "neutral",
+        "displayName": "Faint Stone Ink (Light)",
+        "canonical": "#8F8A7F",
+        "tonalRamp": [
+          "#1C1B18",
+          "#383631",
+          "#59554E",
+          "#757168",
+          "#8F8A7F",
+          "#B4B0A6",
+          "#D7D4CC",
+          "#F2F0EB"
+        ]
+      },
+      "crimson-error-light": {
+        "role": "secondary",
+        "displayName": "Crimson Error (Light)",
+        "canonical": "#B82424",
+        "tonalRamp": [
+          "#380A0A",
+          "#611212",
+          "#8E1B1B",
+          "#B82424",
+          "#D94A4A",
+          "#EB8080",
+          "#F6B8B8",
+          "#FCE2E2"
+        ]
+      },
+      "error-container-light": {
+        "role": "secondary",
+        "displayName": "Error Container (Light)",
+        "canonical": "#FCE2E2",
+        "tonalRamp": [
+          "#380A0A",
+          "#611212",
+          "#8E1B1B",
+          "#B82424",
+          "#D95959",
+          "#ED9898",
+          "#F8CACA",
+          "#FCE2E2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero daily step counter on TodayScreen (68sp Bold, tabular numerals)."
+      },
+      "display-medium": {
+        "displayName": "Display Medium",
+        "purpose": "Weekly and all-time total step readouts on OverviewScreen (42sp Bold, tabular numerals)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section headers, modal sheet titles, and summary stat figures (22sp Bold, tabular numerals)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Top bar titles, walk card titles, day row labels, settings rows, and leaderboard member names (18sp Bold)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Supporting descriptions, walk metadata, date ranges, and empty-state instructions (15sp Regular)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Bottom navigation tabs, primary/accent buttons, segmented period tabs, and Map action links (16sp Bold, tabular numerals)."
+      },
+      "label-medium": {
+        "displayName": "Label Medium",
+        "purpose": "Stat captions, Settings pill label, calendar weekday initials, and 6-month trend axis labels (14sp SemiBold, tabular numerals)."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Ink Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary solid putty-ink pill action on charcoal ground used for modal saves, room joins, and Yesterday quick access.",
+      "html": "<button class=\"ds-btn-primary\">Save Goal</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 20px; border: none; border-radius: 16px; background: #EDEAE2; color: #161513; font-family: Roboto, system-ui, -apple-system, sans-serif; font-size: 16px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 0.15s ease, transform 0.12s ease; } .ds-btn-primary:hover { background: #DFDBD0; } .ds-btn-primary:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.985); }"
+    },
+    {
+      "name": "Accent Vermilion Button",
+      "kind": "button",
+      "refersTo": "button-accent",
+      "description": "High-contrast luminous vermilion CTA paired with OnVermilion charcoal ink for setup permissions, + New Room, Create Room, and Invite QR / Link.",
+      "html": "<button class=\"ds-btn-accent\">Invite QR / Link</button>",
+      "css": ".ds-btn-accent { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 20px; border: none; border-radius: 16px; background: #E8643D; color: #161513; font-family: Roboto, system-ui, -apple-system, sans-serif; font-size: 16px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 0.15s ease, transform 0.12s ease; } .ds-btn-accent:hover { background: #F07955; } .ds-btn-accent:focus-visible { outline: 2px solid #EDEAE2; outline-offset: 2px; } .ds-btn-accent:active { transform: scale(0.985); }"
+    },
+    {
+      "name": "Secondary Stone Pill",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Charcoal stone secondary pill button for Settings header action and secondary Rooms actions.",
+      "html": "<button class=\"ds-btn-secondary\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z\"/></svg><span>Settings</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 12px 14px; border: none; border-radius: 14px; background: #23211E; color: #EDEAE2; font-family: Roboto, system-ui, -apple-system, sans-serif; font-size: 14px; font-weight: 600; line-height: 19px; cursor: pointer; transition: background-color 0.15s ease; } .ds-btn-secondary:hover { background: #2D2A26; } .ds-btn-secondary:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-btn-secondary:active { background: #34312C; }"
+    },
+    {
+      "name": "Bottom Navigation Pill Bar",
+      "kind": "nav",
+      "refersTo": "nav-tab-active",
+      "description": "3-tab solid pill bottom navigation bar with 1px rule divider and 54px touch targets.",
+      "html": "<nav class=\"ds-nav-bar\" aria-label=\"Primary navigation\"><button class=\"ds-nav-tab ds-nav-tab-active\" aria-selected=\"true\">Today</button><button class=\"ds-nav-tab\" aria-selected=\"false\">Overview</button><button class=\"ds-nav-tab\" aria-selected=\"false\">Rooms</button></nav>",
+      "css": ".ds-nav-bar { display: flex; gap: 8px; padding: 12px 14px; background: #161513; border-top: 1px solid #34312C; font-family: Roboto, system-ui, -apple-system, sans-serif; } .ds-nav-tab { flex: 1; min-height: 54px; padding: 12px 6px; border: none; border-radius: 16px; background: #23211E; color: #B5AFA3; font-size: 16px; font-weight: 700; line-height: 20px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; } .ds-nav-tab:hover { background: #2D2A26; color: #EDEAE2; } .ds-nav-tab:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-nav-tab-active, .ds-nav-tab-active:hover { background: #EDEAE2; color: #161513; }"
+    },
+    {
+      "name": "Step Goal Progress Meter",
+      "kind": "custom",
+      "refersTo": "progress-meter",
+      "description": "10px rounded-pill progress meter switching from vermilion to forest green when daily goal is reached.",
+      "html": "<div class=\"ds-progress-stack\"><div class=\"ds-progress-meta\"><span class=\"ds-progress-label\">steps today</span><span class=\"ds-progress-pct\">74% of 8,000</span></div><div class=\"ds-progress-track\" role=\"progressbar\" aria-valuenow=\"74\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"ds-progress-fill\" style=\"width: 74%;\"></div></div></div>",
+      "css": ".ds-progress-stack { display: flex; flex-direction: column; gap: 12px; width: 100%; font-family: Roboto, system-ui, -apple-system, sans-serif; } .ds-progress-meta { display: flex; justify-content: space-between; align-items: center; } .ds-progress-label { font-size: 15px; color: #B5AFA3; } .ds-progress-pct { font-size: 14px; font-weight: 600; color: #B5AFA3; font-variant-numeric: tabular-nums; } .ds-progress-track { width: 100%; height: 10px; border-radius: 999px; background: #23211E; overflow: hidden; } .ds-progress-fill { height: 100%; border-radius: 999px; background: #E8643D; transition: width 0.25s ease; } .ds-progress-fill-met { background: #42B87D; }"
+    },
+    {
+      "name": "Walk Route Session Card",
+      "kind": "card",
+      "refersTo": "card-walk",
+      "description": "Flat charcoal-stone route card housing a 176px dark map canvas with cased vermilion polyline and Map action.",
+      "html": "<article class=\"ds-card-walk\"><div class=\"ds-card-map\"><svg viewBox=\"0 0 280 140\" width=\"100%\" height=\"100%\" aria-hidden=\"true\"><path d=\"M34 104 C76 92, 92 44, 146 54 C194 62, 208 28, 246 38\" fill=\"none\" stroke=\"#161513\" stroke-width=\"11\" stroke-linecap=\"round\"/><path d=\"M34 104 C76 92, 92 44, 146 54 C194 62, 208 28, 246 38\" fill=\"none\" stroke=\"#E8643D\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"34\" cy=\"104\" r=\"6\" fill=\"#42B87D\" stroke=\"#161513\" stroke-width=\"2.5\"/><circle cx=\"246\" cy=\"38\" r=\"6\" fill=\"#E8643D\" stroke=\"#161513\" stroke-width=\"2.5\"/></svg></div><div class=\"ds-card-footer\"><div><div class=\"ds-card-title\">Morning Park Loop</div><div class=\"ds-card-sub\">2.84 km · 34m · 7:42 AM – 8:16 AM</div></div><span class=\"ds-card-link\">Map<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></div></article>",
+      "css": ".ds-card-walk { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 18px; background: #23211E; color: #EDEAE2; font-family: Roboto, system-ui, -apple-system, sans-serif; cursor: pointer; transition: background-color 0.15s ease; } .ds-card-walk:hover { background: #2D2A26; } .ds-card-walk:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-card-map { height: 176px; border-radius: 14px; background: #1B1A17; overflow: hidden; } .ds-card-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 4px; } .ds-card-title { font-size: 18px; font-weight: 700; line-height: 23px; letter-spacing: -0.2px; color: #EDEAE2; } .ds-card-sub { margin-top: 2px; font-size: 15px; line-height: 21px; color: #B5AFA3; font-variant-numeric: tabular-nums; } .ds-card-link { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 700; color: #E8643D; }"
+    },
+    {
+      "name": "Segmented Period Toggle",
+      "kind": "chip",
+      "refersTo": "nav-tab-active",
+      "description": "Two-segment Today / This Week leaderboard period toggle inside CompeteScreen.",
+      "html": "<div class=\"ds-segmented\" role=\"tablist\"><button class=\"ds-segmented-btn ds-segmented-active\" role=\"tab\" aria-selected=\"true\">Today</button><button class=\"ds-segmented-btn\" role=\"tab\" aria-selected=\"false\">This Week</button></div>",
+      "css": ".ds-segmented { display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: #23211E; font-family: Roboto, system-ui, -apple-system, sans-serif; } .ds-segmented-btn { flex: 1; min-height: 44px; padding: 10px 12px; border: none; border-radius: 11px; background: transparent; color: #B5AFA3; font-size: 16px; font-weight: 700; line-height: 20px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; } .ds-segmented-btn:hover { color: #EDEAE2; } .ds-segmented-btn:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-segmented-active, .ds-segmented-active:hover { background: #EDEAE2; color: #161513; }"
+    },
+    {
+      "name": "Outlined Modal Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Single-line Material outlined input rendered on Stone Elevated charcoal modal bottom sheets.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Target steps</span><input class=\"ds-field-input\" type=\"text\" value=\"8000\" /></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; width: 100%; font-family: Roboto, system-ui, -apple-system, sans-serif; } .ds-field-label { font-size: 14px; font-weight: 600; color: #B5AFA3; } .ds-field-input { min-height: 56px; padding: 14px 16px; border: 1px solid #4D4840; border-radius: 8px; background: #2D2A26; color: #EDEAE2; font-size: 15px; line-height: 21px; font-variant-numeric: tabular-nums; } .ds-field-input:hover { border-color: #B5AFA3; } .ds-field-input:focus { outline: 2px solid #EDEAE2; outline-offset: -1px; border-color: #EDEAE2; }"
+    },
+    {
+      "name": "Settings Mode Toggle",
+      "kind": "custom",
+      "refersTo": "switch-toggle",
+      "description": "SettingsSheet switch row for Dark Mode (ink-primary checked track) and Auto-Tracking (forest-green checked track).",
+      "html": "<div class=\"ds-switch-sheet\"><div class=\"ds-switch-row\"><span class=\"ds-switch-label\">Auto-Tracking</span><button class=\"ds-switch ds-switch-green\" role=\"switch\" aria-checked=\"true\" aria-label=\"Auto-Tracking\"><span class=\"ds-switch-thumb\"></span></button></div><div class=\"ds-switch-divider\"></div><div class=\"ds-switch-row\"><span class=\"ds-switch-label\">Dark Mode</span><button class=\"ds-switch ds-switch-ink\" role=\"switch\" aria-checked=\"true\" aria-label=\"Dark Mode\"><span class=\"ds-switch-thumb ds-switch-thumb-ground\"></span></button></div></div>",
+      "css": ".ds-switch-sheet { padding: 4px 24px; background: #2D2A26; border-radius: 18px; font-family: Roboto, system-ui, -apple-system, sans-serif; } .ds-switch-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; } .ds-switch-divider { height: 1px; background: #34312C; } .ds-switch-label { font-size: 18px; font-weight: 700; line-height: 23px; letter-spacing: -0.2px; color: #EDEAE2; } .ds-switch { position: relative; display: inline-flex; align-items: center; width: 52px; height: 32px; padding: 4px; border: none; border-radius: 999px; cursor: pointer; transition: background-color 0.15s ease; } .ds-switch-green { background: #42B87D; justify-content: flex-end; } .ds-switch-ink { background: #EDEAE2; justify-content: flex-end; } .ds-switch:focus-visible { outline: 2px solid #E8643D; outline-offset: 2px; } .ds-switch-thumb { width: 24px; height: 24px; border-radius: 999px; background: #2D2A26; } .ds-switch-thumb-ground { background: #161513; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Charcoal & Vermilion Counter",
+    "overview": "TrailLog is a dark-first Android step counter and outdoor route utility designed for effortless low-glare reading and one-handed operation, with its original `Putty & Vermilion` daylight palette preserved behind a `Dark Mode` toggle in `SettingsSheet`. Warm matte charcoal surfaces replace stark OLED black so putty-cream numerals, oversized pill controls, and luminance-adapted OpenStreetMap tiles read cleanly without neon bloom or visual ornament.\n\nDepth comes from crisp tonal stepping across three matte mineral surfaces rather than drop shadows or frosted glass. Color stays disciplined to three active voices—high-contrast primary ink (`ink-primary`), vermilion (`vermilion` / `vermilion-route`) for active tracking, routes, and primary CTAs, and forest green (`forest-green`) exclusively for met goals, `#1` ranks, active auto-tracking, and walk starts—separated by quiet hairline rules.",
+    "keyCharacteristics": [
+      "Dark-default matte charcoal palette (`putty-ground`, `stone-surface`, `stone-elevated`, `ink-primary`) with full Light Mode (`putty-ground-light`, `stone-surface-light`, `stone-elevated-light`, `ink-primary-light`) switchable at runtime.",
+      "Dedicated `on-vermilion` foreground token ensuring crisp contrast on solid vermilion buttons and selected calendar dates in both themes.",
+      "Oversized tabular numerals (`tnum`) paired with `14sp–16sp` controls and a `48dp–64dp` minimum touch-target floor.",
+      "Flat, shadow-free tonal layering divided by `1dp` `rule-line` hairlines, plus a luminance-preserving `ColorMatrixColorFilter` on `OsmRouteMapView` that keeps parks green, roads amber, and water blue in Dark Mode while restoring unfiltered daylight Mapnik tiles in Light Mode."
+    ],
+    "rules": [
+      {
+        "name": "The Three-Voice Color Rule",
+        "body": "Every screen stays within primary ink (`ink-primary`), vermilion (`vermilion` / `vermilion-route`), and forest green (`forest-green`) across three matte mineral surfaces (`putty-ground`, `stone-surface`, `stone-elevated`) in both Dark Mode (default) and Light Mode (`*-light`), pairing solid `vermilion` surfaces strictly with `on-vermilion`; never introduce fourth brand hues or pure `#000000` / neon accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Goal-Earned Green Rule",
+        "body": "Forest green (`forest-green`) appears only when a daily target is met, a user holds `#1` on a leaderboard, auto-tracking or cloud sync is active, or a walk begins—never as decorative styling.",
+        "section": "colors"
+      },
+      {
+        "name": "The 14sp Floor Rule",
+        "body": "No Compose text style drops below `14sp` (`label-medium`)—no uppercase `11px` kickers, micro-eyebrows, or sub-`14sp` captions.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Numerals Rule",
+        "body": "Every numeric counter, chart value, and button metric (`display`, `display-medium`, `headline`, `label`, `label-medium`) enforces `tnum` alignment so step digits stay locked in place.",
+        "section": "typography"
+      },
+      {
+        "name": "The Touch-Floor Rule",
+        "body": "Every tappable pill, navigation tab, and action row meets at least `48dp` height (`54dp–60dp` for primary navigation and quick-action tiles) so outdoor one-handed taps never require precision hunting.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-Tonal Layering Rule",
+        "body": "Surfaces rest flat without ambient or offset drop shadows; use three-step matte tonal planes and `1dp` `rule-line` hairlines to separate content planes.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do default to the matte charcoal palette (`putty-ground`, `stone-surface`, `stone-elevated`) and preserve the `Putty & Vermilion` light tokens (`*-light`) via `SettingsSheet`, with zero drop shadows.",
+      "Do pair every solid `vermilion` container with `on-vermilion` (`TrailPalette.OnVermilion`) rather than `StoneElevated` or `#FFFFFF`.",
+      "Do enforce `tnum` tabular figures on all step counts, metrics, and chart values, keeping every text style at `14sp` or larger.",
+      "Do maintain at least `48dp` touch height (`54dp–60dp` for tabs and primary actions) across all interactive elements.",
+      "Do restrict `forest-green` to goal-met progress/totals, `#1` leaderboard rank, active auto-tracking toggle, connected sync status, and walk start markers.",
+      "Do frame OpenStreetMap routes with a `map-casing` stroke underneath the `vermilion-route` line, using the luminance-preserving `ColorMatrixColorFilter` in Dark Mode and unfiltered Mapnik tiles in Light Mode."
+    ],
+    "donts": [
+      "Don't introduce pure-black `#000000` backgrounds, neon accents, glowing progress effects, or uncalibrated fourth brand colors.",
+      "Don't use naive negative RGB inversion (`-1` matrix diagonal) on map tiles, which turns parks magenta and water orange.",
+      "Don't add `11px` uppercase eyebrows, micro-kickers, or low-contrast hairline text links.",
+      "Don't use elevation drop shadows or glassmorphic blur on cards, buttons, or navigation bars."
+    ]
+  }
+}

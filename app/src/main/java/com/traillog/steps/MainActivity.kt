@@ -1,0 +1,626 @@
+package com.traillog.steps
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.traillog.steps.data.SocialGroup
+import com.traillog.steps.data.SupabaseSyncClient
+import com.traillog.steps.data.WalkSession
+import com.traillog.steps.ui.StepsViewModel
+import com.traillog.steps.ui.components.DayWalksSheet
+import com.traillog.steps.ui.components.RouteDetailDialog
+import com.traillog.steps.ui.screens.CloudSetupSheet
+import com.traillog.steps.ui.screens.CompeteScreen
+import com.traillog.steps.ui.screens.CreateGroupSheet
+import com.traillog.steps.ui.screens.GoalEditorSheet
+import com.traillog.steps.ui.screens.JoinGroupSheet
+import com.traillog.steps.ui.screens.OverviewScreen
+import com.traillog.steps.ui.screens.RoomInviteQrSheet
+import com.traillog.steps.ui.screens.SettingsSheet
+import com.traillog.steps.ui.screens.TodayScreen
+import com.traillog.steps.ui.theme.TrailLogTheme
+import com.traillog.steps.ui.theme.TrailPalette
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: StepsViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#161513")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#161513"))
+        )
+        handleIncomingIntent(intent)
+
+        setContent {
+            val darkTheme by viewModel.darkTheme.collectAsState()
+            LaunchedEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.parseColor("#161513"))
+                    } else {
+                        SystemBarStyle.light(
+                            AndroidColor.parseColor("#EDEAE2"),
+                            AndroidColor.parseColor("#EDEAE2")
+                        )
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.parseColor("#161513"))
+                    } else {
+                        SystemBarStyle.light(
+                            AndroidColor.parseColor("#EDEAE2"),
+                            AndroidColor.parseColor("#EDEAE2")
+                        )
+                    }
+                )
+            }
+            TrailLogTheme(darkTheme = darkTheme) {
+                TrailLogRoot(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.syncPermissionsAndService()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val dataString = intent?.dataString ?: return
+        if (dataString.contains("/join/") || dataString.contains("traillog://join")) {
+            viewModel.handleDeepLinkInvite(dataString)
+        }
+    }
+}
+
+@SuppressLint("BatteryLife")
+@Composable
+private fun TrailLogRoot(
+    viewModel: StepsViewModel
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val entries by viewModel.entries.collectAsState()
+    val walks by viewModel.walks.collectAsState()
+    val liveWalk by viewModel.liveWalk.collectAsState()
+    val dailyGoal by viewModel.dailyGoal.collectAsState()
+    val trackingStatus by viewModel.trackingStatus.collectAsState()
+    val trackingEnabled by viewModel.trackingEnabled.collectAsState()
+    val darkTheme by viewModel.darkTheme.collectAsState()
+    val readiness by viewModel.readiness.collectAsState()
+
+    val cloudConfig by viewModel.cloudConfig.collectAsState()
+    val groups by viewModel.groups.collectAsState()
+    val selectedGroup by viewModel.selectedGroup.collectAsState()
+    val leaderboard by viewModel.leaderboard.collectAsState()
+    val leaderboardPeriod by viewModel.leaderboardPeriod.collectAsState()
+    val syncError by viewModel.syncError.collectAsState()
+    val pendingInviteCode by viewModel.pendingInviteCode.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedWalk by remember { mutableStateOf<WalkSession?>(null) }
+    var selectedDayDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var inviteQrGroup by remember { mutableStateOf<SocialGroup?>(null) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showGoalSheet by remember { mutableStateOf(false) }
+    var showCreateGroupSheet by remember { mutableStateOf(false) }
+    var showJoinGroupSheet by remember { mutableStateOf(false) }
+    var showCloudSetupSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingInviteCode) {
+        if (!pendingInviteCode.isNullOrBlank()) {
+            selectedTab = 2
+            if (cloudConfig.isConfigured) {
+                showJoinGroupSheet = true
+            } else {
+                showCloudSetupSheet = true
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.syncPermissionsAndService()
+    }
+
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.syncPermissionsAndService()
+        if (!granted) {
+            val settingsIntent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)
+            )
+            runCatching { context.startActivity(settingsIntent) }
+        }
+    }
+
+    val jsonExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.buildJsonExport().toByteArray())
+                }
+            }.onSuccess {
+                scope.launch { snackbarHostState.showSnackbar("Backup exported") }
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("Could not export backup") }
+            }
+        }
+    }
+
+    val jsonImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Empty file")
+            }.onSuccess { raw ->
+                viewModel.importJsonBackup(raw) { result ->
+                    result.onSuccess { (eCount, wCount) ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Restored $eCount days & $wCount routes")
+                        }
+                    }.onFailure {
+                        scope.launch { snackbarHostState.showSnackbar("Invalid backup file") }
+                    }
+                }
+            }.onFailure {
+                scope.launch { snackbarHostState.showSnackbar("Could not read backup file") }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.syncPermissionsAndService()
+    }
+
+    val requestCorePermissions = {
+        val perms = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permissionLauncher.launch(perms)
+    }
+
+    val requestBackgroundLocation = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
+    val requestUnrestrictedBattery: () -> Unit = {
+        val intent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}")
+        )
+        runCatching { context.startActivity(intent) }.onFailure {
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            runCatching { context.startActivity(fallback) }
+        }
+        Unit
+    }
+
+    val shareInviteLink: (SocialGroup) -> Unit = { group ->
+        val shareText = SupabaseSyncClient.buildShareText(group)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Join ${group.name} on TrailLog")
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Share room invite link"))
+    }
+
+    val launchQrScanner: () -> Unit = {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(context, options)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue.orEmpty()
+                if (raw.isNotBlank()) {
+                    showJoinGroupSheet = false
+                    viewModel.joinGroup(
+                        codeOrLink = raw,
+                        onSuccess = { joined ->
+                            scope.launch { snackbarHostState.showSnackbar("Joined ${joined.name}") }
+                        },
+                        onError = { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                    )
+                }
+            }
+            .addOnFailureListener {
+                scope.launch {
+                    snackbarHostState.showSnackbar("QR scanner unavailable — paste the room code")
+                }
+                showJoinGroupSheet = true
+            }
+    }
+
+    val todayDate = LocalDate.now()
+    val todayKey = todayDate.toString()
+    val todayEntry = entries.firstOrNull { it.date == todayKey }
+    val todayWalks = remember(walks, todayKey) { walks.filter { it.date == todayKey } }
+    val weeklySummaries = remember(entries, walks, dailyGoal) {
+        viewModel.buildWeeklySummaries(entries, walks, dailyGoal)
+    }
+    val overallAnalytics = remember(entries, walks, dailyGoal) {
+        viewModel.buildOverallAnalytics(entries, walks, dailyGoal)
+    }
+
+    val headerLabel = when (selectedTab) {
+        0 -> todayDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+        1 -> "Overview"
+        else -> "Rooms"
+    }
+
+    val nf = NumberFormat.getIntegerInstance()
+
+    Scaffold(
+        containerColor = TrailPalette.PuttyGround,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(TrailPalette.PuttyGround)
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = headerLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TrailPalette.InkPrimary
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = TrailPalette.StoneSurface,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showSettingsSheet = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            tint = TrailPalette.InkPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TrailPalette.InkPrimary
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(TrailPalette.PuttyGround)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = TrailPalette.StoneSurface,
+                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf("Today", "Overview", "Rooms").forEachIndexed { idx, label ->
+                            val active = selectedTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (active) TrailPalette.InkPrimary else Color.Transparent
+                                    )
+                                    .semantics {
+                                        role = Role.Tab
+                                        selected = active
+                                    }
+                                    .clickable { selectedTab = idx }
+                                    .padding(horizontal = 8.dp, vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) TrailPalette.PuttyGround else TrailPalette.InkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (selectedTab) {
+                0 -> TodayScreen(
+                    todayEntry = todayEntry,
+                    todayWalks = todayWalks,
+                    liveWalk = liveWalk,
+                    dailyGoal = dailyGoal,
+                    trackingStatus = trackingStatus,
+                    readiness = readiness,
+                    onRequestCorePermissions = requestCorePermissions,
+                    onRequestBackgroundLocation = requestBackgroundLocation,
+                    onRequestUnrestrictedBattery = requestUnrestrictedBattery,
+                    onForceFinishWalk = { viewModel.finishWalkNow() },
+                    onOpenWalk = { walk -> selectedWalk = walk }
+                )
+
+                1 -> OverviewScreen(
+                    entries = entries,
+                    walks = walks,
+                    weeks = weeklySummaries,
+                    analytics = overallAnalytics,
+                    dailyGoal = dailyGoal,
+                    onOpenDay = { dateKey, label ->
+                        selectedDayDetail = dateKey to label
+                    }
+                )
+
+                else -> CompeteScreen(
+                    cloudConfig = cloudConfig,
+                    groups = groups,
+                    selectedGroup = selectedGroup,
+                    leaderboard = leaderboard,
+                    period = leaderboardPeriod,
+                    syncError = syncError,
+                    onStartPolling = { viewModel.startRealtimeLeaderboardPolling() },
+                    onStopPolling = { viewModel.stopRealtimeLeaderboardPolling() },
+                    onSelectGroup = { viewModel.selectGroup(it) },
+                    onSelectPeriod = { viewModel.setLeaderboardPeriod(it) },
+                    onOpenRoomInviteQr = { group -> inviteQrGroup = group },
+                    onScanQrToJoin = launchQrScanner,
+                    onOpenCreateGroup = { showCreateGroupSheet = true },
+                    onOpenJoinGroup = { showJoinGroupSheet = true },
+                    onOpenCloudSetup = { showCloudSetupSheet = true }
+                )
+            }
+        }
+    }
+
+    if (selectedWalk == null) {
+        selectedDayDetail?.let { (dateKey, label) ->
+            val liveDaySteps = entries.firstOrNull { it.date == dateKey }?.steps ?: 0
+            val liveDayWalks = walks.filter { it.date == dateKey }
+            DayWalksSheet(
+                dateLabel = label,
+                steps = liveDaySteps,
+                walks = liveDayWalks,
+                onDismiss = { selectedDayDetail = null },
+                onOpenWalk = { walk ->
+                    selectedWalk = walk
+                }
+            )
+        }
+    }
+
+    selectedWalk?.let { walk ->
+        RouteDetailDialog(
+            walk = walk,
+            onDismiss = { selectedWalk = null },
+            onDelete = { walkId ->
+                viewModel.deleteWalk(walkId)
+                selectedWalk = null
+                scope.launch { snackbarHostState.showSnackbar("Route deleted") }
+            }
+        )
+    }
+
+    if (showSettingsSheet) {
+        SettingsSheet(
+            dailyGoal = dailyGoal,
+            trackingEnabled = trackingEnabled,
+            darkTheme = darkTheme,
+            cloudConfig = cloudConfig,
+            onDismiss = { showSettingsSheet = false },
+            onToggleTracking = { viewModel.toggleTracking(it) },
+            onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
+            onOpenGoalEditor = { showGoalSheet = true },
+            onOpenCloudSetup = { showCloudSetupSheet = true },
+            onExportJson = { jsonExportLauncher.launch("traillog-backup-$todayKey.json") },
+            onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) }
+        )
+    }
+
+    if (showGoalSheet) {
+        GoalEditorSheet(
+            currentGoal = dailyGoal,
+            onDismiss = { showGoalSheet = false },
+            onSave = { newGoal ->
+                viewModel.updateDailyGoal(newGoal)
+                showGoalSheet = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Goal set to ${nf.format(newGoal)} steps")
+                }
+            }
+        )
+    }
+
+    if (showCreateGroupSheet) {
+        CreateGroupSheet(
+            onDismiss = { showCreateGroupSheet = false },
+            onCreate = { groupName ->
+                viewModel.createGroup(
+                    name = groupName,
+                    onSuccess = { created ->
+                        showCreateGroupSheet = false
+                        inviteQrGroup = created
+                    },
+                    onError = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                )
+            }
+        )
+    }
+
+    inviteQrGroup?.let { group ->
+        RoomInviteQrSheet(
+            group = group,
+            onDismiss = { inviteQrGroup = null },
+            onShareLink = shareInviteLink,
+            onCopiedCode = {
+                scope.launch { snackbarHostState.showSnackbar("Copied room code ${group.inviteCode}") }
+            }
+        )
+    }
+
+    if (showJoinGroupSheet) {
+        JoinGroupSheet(
+            initialCode = pendingInviteCode.orEmpty(),
+            onDismiss = {
+                showJoinGroupSheet = false
+                viewModel.clearPendingInviteCode()
+            },
+            onScanQr = launchQrScanner,
+            onJoin = { codeOrLink ->
+                viewModel.joinGroup(
+                    codeOrLink = codeOrLink,
+                    onSuccess = { joined ->
+                        showJoinGroupSheet = false
+                        scope.launch { snackbarHostState.showSnackbar("Joined ${joined.name}") }
+                    },
+                    onError = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                )
+            }
+        )
+    }
+
+    if (showCloudSetupSheet) {
+        CloudSetupSheet(
+            currentConfig = cloudConfig,
+            onDismiss = { showCloudSetupSheet = false },
+            onSave = { url, key, name ->
+                viewModel.saveCloudSetup(url, key, name) {
+                    showCloudSetupSheet = false
+                    if (!pendingInviteCode.isNullOrBlank()) {
+                        showJoinGroupSheet = true
+                    } else {
+                        scope.launch { snackbarHostState.showSnackbar("Cloud sync updated") }
+                    }
+                }
+            }
+        )
+    }
+}
