@@ -21,6 +21,11 @@ import com.traillog.steps.data.WalkSession
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class AutoWalkTracker(
     context: Context,
@@ -35,11 +40,11 @@ class AutoWalkTracker(
 
     private var walkWakeLock: PowerManager.WakeLock? = null
     private val recentBursts = ArrayDeque<Pair<Long, Int>>()
-    private val recentPings = ArrayDeque<Long>()
     private var activeWalkDate: String = ""
     private var walkStartTimeMs: Long = 0L
     private var lastStepTimeMs: Long = 0L
     private var walkSteps: Int = 0
+    private var stepsAtLastPoint: Int = 0
     private var walkDistanceMeters: Double = 0.0
     private val walkPoints = mutableListOf<RoutePoint>()
     private var isRecording = false
@@ -80,13 +85,16 @@ class AutoWalkTracker(
         if (isRecording) {
             walkSteps += delta
             lastStepTimeMs = nowMs
+            recentBursts.addLast(nowMs to delta)
+            while (recentBursts.isNotEmpty() && nowMs - recentBursts.first().first > CADENCE_WINDOW_MS) {
+                recentBursts.removeFirst()
+            }
             publishLiveState()
             return
         }
 
-        if (repository.isInVehicle()) {
+        if (repository.isInVehicle(nowMs)) {
             recentBursts.clear()
-            recentPings.clear()
             return
         }
 
@@ -98,33 +106,23 @@ class AutoWalkTracker(
         val rollingSteps = recentBursts.sumOf { it.second }
         if (rollingSteps >= BURST_START_STEPS) {
             val startMs = recentBursts.firstOrNull()?.first ?: nowMs
-            recentBursts.clear()
-            recentPings.clear()
             startWalk(startMs = startMs, initialSteps = rollingSteps, nowMs = nowMs)
         }
     }
 
     fun onStepDetectedPing(nowMs: Long = System.currentTimeMillis()) {
         if (isRecording) {
+            val today = LocalDate.now().toString()
+            if (today != activeWalkDate) {
+                finishWalkIfActive()
+                return
+            }
             lastStepTimeMs = nowMs
-            return
-        }
-        recentPings.addLast(nowMs)
-        while (recentPings.isNotEmpty() && nowMs - recentPings.first() > BURST_WINDOW_MS) {
-            recentPings.removeFirst()
-        }
-        if (recentPings.size >= BURST_START_STEPS) {
-            val startMs = recentPings.firstOrNull() ?: nowMs
-            val buffered = recentBursts.sumOf { it.second }
-            recentPings.clear()
-            recentBursts.clear()
-            startWalk(startMs = startMs, initialSteps = buffered, nowMs = nowMs)
         }
     }
 
     fun forceStartTestWalk(nowMs: Long = System.currentTimeMillis()) {
         if (isRecording) return
-        recentPings.clear()
         recentBursts.clear()
         startWalk(startMs = nowMs, initialSteps = 0, nowMs = nowMs)
     }
@@ -134,15 +132,18 @@ class AutoWalkTracker(
             lastStepTimeMs = nowMs
             return
         }
+        // Wait for at least minimal real step momentum before turning on high-accuracy GPS,
+        // so indoor pickups / desk shifts don't spin up noisy building GPS traces.
         val buffered = recentBursts.sumOf { it.second }
-        recentBursts.clear()
-        startWalk(startMs = nowMs, initialSteps = buffered, nowMs = nowMs)
+        if (buffered >= ACTIVITY_MIN_STEPS_TO_START) {
+            val startMs = recentBursts.firstOrNull()?.first ?: nowMs
+            startWalk(startMs = startMs, initialSteps = buffered, nowMs = nowMs)
+        }
     }
 
     fun onActivityTransitionStill(nowMs: Long = System.currentTimeMillis()) {
         if (!isRecording) return
-        // Give a short grace window after STILL before auto-saving
-        if (nowMs - lastStepTimeMs >= 45_000L) {
+        if (nowMs - lastStepTimeMs >= STILL_EXIT_GRACE_MS) {
             finishWalkIfActive()
         }
     }
@@ -154,7 +155,7 @@ class AutoWalkTracker(
         handler.removeCallbacks(idleChecker)
 
         val endMs = lastStepTimeMs.coerceAtLeast(walkStartTimeMs)
-        if (isGenuineOutdoorWalk()) {
+        if (isGenuineOutdoorWalk(walkPoints, walkSteps, walkDistanceMeters)) {
             val session = WalkSession(
                 date = activeWalkDate,
                 title = buildWalkTitle(walkStartTimeMs),
@@ -170,8 +171,10 @@ class AutoWalkTracker(
         isRecording = false
         highSpeedStrikes = 0
         walkSteps = 0
+        stepsAtLastPoint = 0
         walkDistanceMeters = 0.0
         walkPoints.clear()
+        recentBursts.clear()
         repository.updateLiveWalk(LiveWalkSnapshot())
         onStateUpdated()
     }
@@ -187,11 +190,11 @@ class AutoWalkTracker(
         walkStartTimeMs = startMs
         lastStepTimeMs = nowMs
         walkSteps = initialSteps
+        stepsAtLastPoint = initialSteps
         walkDistanceMeters = 0.0
         walkPoints.clear()
 
         acquireWakeLock()
-        seedLastFusedLocation(nowMs)
         startLocationUpdates()
         handler.removeCallbacks(idleChecker)
         handler.postDelayed(idleChecker, IDLE_CHECK_INTERVAL_MS)
@@ -200,35 +203,12 @@ class AutoWalkTracker(
     }
 
     @SuppressLint("MissingPermission")
-    private fun seedLastFusedLocation(nowMs: Long) {
-        if (!hasLocationPermission()) return
-        fusedClient.lastLocation.addOnSuccessListener { loc ->
-            if (!isRecording || loc == null) return@addOnSuccessListener
-            if (nowMs - loc.time <= SEED_MAX_AGE_MS &&
-                (!loc.hasAccuracy() || loc.accuracy <= MAX_ACCURACY_M) &&
-                walkPoints.isEmpty()
-            ) {
-                walkPoints.add(
-                    RoutePoint(
-                        lat = loc.latitude,
-                        lng = loc.longitude,
-                        timestampMs = loc.time,
-                        accuracyM = if (loc.hasAccuracy()) loc.accuracy else 0f
-                    )
-                )
-                publishLiveState()
-                onStateUpdated()
-            }
-        }
-    }
-
-    @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
         if (locationActive || !hasLocationPermission()) return
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, GPS_INTERVAL_MS)
             .setMinUpdateIntervalMillis(GPS_MIN_INTERVAL_MS)
             .setMinUpdateDistanceMeters(GPS_MIN_DISTANCE_M)
-            .setWaitForAccurateLocation(false)
+            .setWaitForAccurateLocation(true)
             .build()
 
         runCatching {
@@ -247,39 +227,78 @@ class AutoWalkTracker(
 
     private fun handleLocation(location: Location) {
         if (!isRecording) return
-        if (repository.isInVehicle()) {
+        val nowMs = System.currentTimeMillis()
+        if (repository.isInVehicle(nowMs)) {
             finishWalkIfActive()
             return
         }
-        val nowMs = System.currentTimeMillis()
-        // Do not append GPS points after the user stopped stepping (e.g., sitting in slow traffic)
-        if (nowMs - lastStepTimeMs > MAX_STEP_GAP_FOR_POINT_MS) return
-        if (location.hasAccuracy() && location.accuracy > MAX_ACCURACY_M) return
 
-        // Reject driving/riding immediately via hardware Doppler speed or point-to-point speed
-        if (location.hasSpeed() && location.speed > MAX_FOOT_SPEED_MPS) {
+        val ts = if (location.time > 0L) location.time else nowMs
+        // Discard stale cached fixes from before the walk began (prevents cross-block jump lines)
+        if (ts < walkStartTimeMs - STALE_PREWALK_TOLERANCE_MS) return
+
+        // Stop appending points if the user hasn't taken steps recently
+        if (nowMs - lastStepTimeMs > MAX_STEP_GAP_FOR_POINT_MS) return
+
+        val accuracy = if (location.hasAccuracy()) location.accuracy else 99f
+        if (accuracy > MAX_ACCURACY_M) return
+
+        val cadenceSps = recentCadenceStepsPerSec(nowMs)
+        val hasDoppler = location.hasSpeed()
+        val dopplerSpeed = if (hasDoppler) location.speed.toDouble() else 0.0
+
+        // Speed + cadence vehicle detector:
+        // Fast runners (> 2.8 m/s) have high cadence (>= 1.2 steps/sec); riders/drivers do not.
+        if (hasDoppler && dopplerSpeed > INSTANT_VEHICLE_SPEED_MPS) {
+            rollbackTrailingFastPoints(ts)
+            finishWalkIfActive()
+            return
+        }
+        if (hasDoppler && dopplerSpeed > RIDING_SUSPECT_SPEED_MPS && cadenceSps < MIN_RUNNING_CADENCE_SPS) {
             highSpeedStrikes++
-            if (location.speed > INSTANT_VEHICLE_SPEED_MPS || highSpeedStrikes >= 2) {
+            if (highSpeedStrikes >= 2) {
+                rollbackTrailingFastPoints(ts)
                 finishWalkIfActive()
             }
             return
         }
 
-        val ts = if (location.time > 0L) location.time else nowMs
         val prev = walkPoints.lastOrNull()
         if (prev != null) {
-            val results = FloatArray(1)
-            Location.distanceBetween(prev.lat, prev.lng, location.latitude, location.longitude, results)
-            val distM = results[0].toDouble()
-            if (distM < MIN_POINT_SPACING_M) return
+            if (ts <= prev.timestampMs) return
+            val distM = haversineMeters(prev.lat, prev.lng, location.latitude, location.longitude)
+            // Require distance above GPS uncertainty noise floor to prevent indoor zig-zag drift
+            val minSpacing = max(MIN_POINT_SPACING_M, accuracy * NOISE_ACCURACY_FACTOR)
+            if (distM < minSpacing) return
 
             val dtSec = ((ts - prev.timestampMs) / 1000.0).coerceAtLeast(1.0)
-            val speedMps = distM / dtSec
-            if (speedMps > MAX_FOOT_SPEED_MPS) {
+            val segmentSpeed = distM / dtSec
+            if (segmentSpeed > INSTANT_VEHICLE_SPEED_MPS) {
+                // If step count barely moved, reject single GPS teleport; if real travel happened, cut off walk
+                val segSteps = (walkSteps - stepsAtLastPoint).coerceAtLeast(0)
+                if (segSteps <= 15 && distM > 60.0) {
+                    return // Ignore isolated GPS jump spike
+                }
                 highSpeedStrikes++
-                if (speedMps > INSTANT_VEHICLE_SPEED_MPS || highSpeedStrikes >= 2) {
+                if (highSpeedStrikes >= 2) {
+                    rollbackTrailingFastPoints(ts)
                     finishWalkIfActive()
                 }
+                return
+            }
+
+            if (segmentSpeed > RIDING_SUSPECT_SPEED_MPS && cadenceSps < MIN_RUNNING_CADENCE_SPS) {
+                highSpeedStrikes++
+                if (highSpeedStrikes >= 2) {
+                    rollbackTrailingFastPoints(ts)
+                    finishWalkIfActive()
+                }
+                return
+            }
+
+            // Cross-check segment distance against steps taken since last accepted point
+            val stepsDelta = (walkSteps - stepsAtLastPoint).coerceAtLeast(0)
+            if (!isStepConsistentSegment(distM, stepsDelta)) {
                 return
             }
 
@@ -287,16 +306,41 @@ class AutoWalkTracker(
             walkDistanceMeters += distM
         }
 
+        stepsAtLastPoint = walkSteps
         walkPoints.add(
             RoutePoint(
                 lat = location.latitude,
                 lng = location.longitude,
                 timestampMs = ts,
-                accuracyM = if (location.hasAccuracy()) location.accuracy else 0f
+                accuracyM = accuracy
             )
         )
         publishLiveState()
         onStateUpdated()
+    }
+
+    private fun recentCadenceStepsPerSec(nowMs: Long): Double {
+        while (recentBursts.isNotEmpty() && nowMs - recentBursts.first().first > CADENCE_WINDOW_MS) {
+            recentBursts.removeFirst()
+        }
+        val steps = recentBursts.sumOf { it.second }
+        return steps / (CADENCE_WINDOW_MS / 1000.0)
+    }
+
+    private fun rollbackTrailingFastPoints(cutoffNowMs: Long) {
+        while (walkPoints.size >= 2) {
+            val last = walkPoints.last()
+            val prev = walkPoints[walkPoints.lastIndex - 1]
+            if (cutoffNowMs - last.timestampMs > 20_000L) break
+            val dist = haversineMeters(prev.lat, prev.lng, last.lat, last.lng)
+            val dt = ((last.timestampMs - prev.timestampMs) / 1000.0).coerceAtLeast(1.0)
+            if (dist / dt > RIDING_SUSPECT_SPEED_MPS) {
+                walkPoints.removeAt(walkPoints.lastIndex)
+                walkDistanceMeters = (walkDistanceMeters - dist).coerceAtLeast(0.0)
+            } else {
+                break
+            }
+        }
     }
 
     @SuppressLint("WakelockTimeout")
@@ -334,19 +378,6 @@ class AutoWalkTracker(
         )
     }
 
-    private fun isGenuineOutdoorWalk(): Boolean {
-        if (walkPoints.size < MIN_SAVE_POINTS) return false
-        if (walkSteps < MIN_SAVE_STEPS) return false
-        if (walkDistanceMeters < MIN_SAVE_DISTANCE_M) return false
-        val start = walkPoints.first()
-        val results = FloatArray(1)
-        val maxDisplacement = walkPoints.maxOf { p ->
-            Location.distanceBetween(start.lat, start.lng, p.lat, p.lng, results)
-            results[0].toDouble()
-        }
-        return maxDisplacement >= MIN_DISPLACEMENT_M
-    }
-
     private fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
             appContext,
@@ -374,22 +405,66 @@ class AutoWalkTracker(
 
     companion object {
         private const val BURST_WINDOW_MS = 25_000L
-        private const val BURST_START_STEPS = 20
+        private const val BURST_START_STEPS = 25
+        private const val ACTIVITY_MIN_STEPS_TO_START = 10
+        private const val CADENCE_WINDOW_MS = 12_000L
         private const val IDLE_TIMEOUT_MS = 90_000L
+        private const val STILL_EXIT_GRACE_MS = 35_000L
         private const val IDLE_CHECK_INTERVAL_MS = 20_000L
-        private const val MAX_STEP_GAP_FOR_POINT_MS = 45_000L
+        private const val MAX_STEP_GAP_FOR_POINT_MS = 30_000L
+        private const val STALE_PREWALK_TOLERANCE_MS = 5_000L
         private const val GPS_INTERVAL_MS = 3_000L
         private const val GPS_MIN_INTERVAL_MS = 2_000L
-        private const val GPS_MIN_DISTANCE_M = 4f
-        private const val SEED_MAX_AGE_MS = 30_000L
-        private const val MAX_ACCURACY_M = 28f
-        private const val MIN_POINT_SPACING_M = 4.0
-        private const val MAX_FOOT_SPEED_MPS = 3.8 // ~13.7 km/h: stops recording if riding/driving
-        private const val INSTANT_VEHICLE_SPEED_MPS = 5.2 // ~18.7 km/h: immediate cutoff
-        private const val MIN_SAVE_STEPS = 80
-        private const val MIN_SAVE_POINTS = 5
-        private const val MIN_SAVE_DISTANCE_M = 120.0
-        private const val MIN_DISPLACEMENT_M = 45.0
+        private const val GPS_MIN_DISTANCE_M = 6f
+        private const val MAX_ACCURACY_M = 18f
+        private const val MIN_POINT_SPACING_M = 8.0
+        private const val NOISE_ACCURACY_FACTOR = 0.65
+        private const val RIDING_SUSPECT_SPEED_MPS = 2.8 // ~10.1 km/h unless high running cadence
+        private const val INSTANT_VEHICLE_SPEED_MPS = 5.0 // ~18 km/h immediate vehicle cutoff
+        private const val MIN_RUNNING_CADENCE_SPS = 1.2
+        private const val MIN_SAVE_STEPS = 120
+        private const val MIN_SAVE_POINTS = 6
+        private const val MIN_SAVE_DISTANCE_M = 150.0
+        private const val MIN_DISPLACEMENT_M = 55.0
+        private const val MIN_METERS_PER_STEP = 0.25
+        private const val MAX_METERS_PER_STEP = 1.35
         private const val WAKE_LOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L
+
+        internal fun isStepConsistentSegment(distM: Double, stepsDelta: Int): Boolean {
+            return distM <= (stepsDelta * 1.50) + 45.0
+        }
+
+        internal fun isGenuineOutdoorWalk(
+            points: List<RoutePoint>,
+            steps: Int,
+            distanceMeters: Double
+        ): Boolean {
+            if (points.size < MIN_SAVE_POINTS) return false
+            if (steps < MIN_SAVE_STEPS) return false
+            if (distanceMeters < MIN_SAVE_DISTANCE_M) return false
+            val metersPerStep = distanceMeters / steps.toDouble()
+            if (metersPerStep < MIN_METERS_PER_STEP || metersPerStep > MAX_METERS_PER_STEP) return false
+            val start = points.first()
+            val maxDisplacement = points.maxOf { p ->
+                haversineMeters(start.lat, start.lng, p.lat, p.lng)
+            }
+            return maxDisplacement >= MIN_DISPLACEMENT_M
+        }
+
+        internal fun haversineMeters(
+            lat1: Double,
+            lng1: Double,
+            lat2: Double,
+            lng2: Double
+        ): Double {
+            val r = 6_371_000.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLng = Math.toRadians(lng2 - lng1)
+            val a = sin(dLat / 2) * sin(dLat / 2) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+                sin(dLng / 2) * sin(dLng / 2)
+            val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+            return r * c
+        }
     }
 }

@@ -40,6 +40,7 @@ class StepCounterService : Service(), SensorEventListener {
     private var stepDetectorSensor: Sensor? = null
     private var significantMotionSensor: Sensor? = null
     private var transitionsRegistered = false
+    private var sensorsRegistered = false
     private var detectorFlushCounter = 0
 
     private val significantMotionListener = object : TriggerEventListener() {
@@ -139,23 +140,19 @@ class StepCounterService : Service(), SensorEventListener {
     }
 
     private fun registerStepSensors() {
-        sensorManager.unregisterListener(this)
+        if (sensorsRegistered) return
+        var anyRegistered = false
         stepCounterSensor?.let { sensor ->
-            sensorManager.registerListener(
-                this,
-                sensor,
-                SensorManager.SENSOR_DELAY_NORMAL,
-                0
-            )
+            if (sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 0)) {
+                anyRegistered = true
+            }
         }
         stepDetectorSensor?.let { detector ->
-            sensorManager.registerListener(
-                this,
-                detector,
-                SensorManager.SENSOR_DELAY_NORMAL,
-                0
-            )
+            if (sensorManager.registerListener(this, detector, SensorManager.SENSOR_DELAY_NORMAL, 0)) {
+                anyRegistered = true
+            }
         }
+        sensorsRegistered = anyRegistered
     }
 
     private fun flushHardwareStepCounter() {
@@ -258,7 +255,7 @@ class StepCounterService : Service(), SensorEventListener {
                 if (repository.isInVehicle()) return
                 walkTracker.onStepDetectedPing()
                 detectorFlushCounter++
-                if (detectorFlushCounter >= 4) {
+                if (detectorFlushCounter >= 2) {
                     detectorFlushCounter = 0
                     flushHardwareStepCounter()
                 }
@@ -272,6 +269,7 @@ class StepCounterService : Service(), SensorEventListener {
         unregisterActivityTransitions()
         walkTracker.stop()
         sensorManager.unregisterListener(this)
+        sensorsRegistered = false
         super.onDestroy()
     }
 

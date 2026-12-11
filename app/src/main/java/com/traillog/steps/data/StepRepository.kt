@@ -1,6 +1,7 @@
 package com.traillog.steps.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.traillog.steps.widget.TrailLogWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,7 @@ class StepRepository private constructor(context: Context) {
     val cloudConfig: StateFlow<CloudConfig> = _cloudConfig.asStateFlow()
 
     @Volatile
-    private var inVehicleMode: Boolean = false
+    private var inVehicleUntilMs: Long = 0L
 
     init {
         refresh()
@@ -66,31 +67,47 @@ class StepRepository private constructor(context: Context) {
         TrailLogWidgetProvider.requestUpdate(appContext)
     }
 
-    fun setInVehicle(inVehicle: Boolean) {
-        inVehicleMode = inVehicle
+    fun setInVehicle(inVehicle: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        inVehicleUntilMs = if (inVehicle) nowMs + VEHICLE_STALE_TIMEOUT_MS else 0L
     }
 
-    fun isInVehicle(): Boolean = inVehicleMode
+    fun isInVehicle(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return inVehicleUntilMs > nowMs
+    }
 
     fun recordHardwareSensorReading(totalStepsSinceBoot: Float): Int {
         val addedDelta: Int
+        val nowMs = System.currentTimeMillis()
         synchronized(lock) {
             val today = LocalDate.now().toString()
             val lastVal = prefs.getFloat(KEY_LAST_SENSOR, -1f)
+            val savedBootEpoch = prefs.getLong(KEY_BOOT_EPOCH_MS, -1L)
+            val currentBootEpoch = nowMs - SystemClock.elapsedRealtime()
+            val lastDate = prefs.getString(KEY_LAST_DATE, null)
 
-            val rawDelta = when {
-                lastVal < 0f -> 0
-                totalStepsSinceBoot >= lastVal -> (totalStepsSinceBoot - lastVal).toInt()
-                else -> totalStepsSinceBoot.toInt().coerceAtLeast(0)
-            }
+            val rawDelta = computeHardwareStepDelta(
+                totalStepsSinceBoot = totalStepsSinceBoot,
+                lastRecordedSensor = lastVal,
+                currentBootEpochMs = currentBootEpoch,
+                savedBootEpochMs = savedBootEpoch
+            )
 
             prefs.edit()
                 .putFloat(KEY_LAST_SENSOR, totalStepsSinceBoot)
+                .putLong(KEY_BOOT_EPOCH_MS, currentBootEpoch)
                 .putString(KEY_LAST_DATE, today)
                 .apply()
 
-            // Suppress bumpy vehicle / cycling vibrations from counting as walking steps
-            addedDelta = if (inVehicleMode) 0 else rawDelta
+            // When IN_VEHICLE is active, ignore minor road-bump shakes (<= 15 steps per batch)
+            // without ever risking permanent step loss if Android misses an EXIT transition.
+            val vehicleActive = isInVehicle(nowMs)
+            addedDelta = when {
+                rawDelta <= 0 -> 0
+                vehicleActive && rawDelta <= VEHICLE_NOISE_DELTA_CAP -> 0
+                lastDate != null && lastDate != today && rawDelta > CROSS_DAY_SANITY_CAP -> 0
+                else -> rawDelta
+            }
+
             if (addedDelta > 0 || db.getEntry(today) == null) {
                 db.incrementStepsForDate(today, addedDelta)
                 _entries.value = db.getAllEntries()
@@ -378,6 +395,7 @@ class StepRepository private constructor(context: Context) {
     companion object {
         private const val PREFS_NAME = "traillog_prefs"
         private const val KEY_LAST_SENSOR = "last_sensor_value"
+        private const val KEY_BOOT_EPOCH_MS = "last_boot_epoch_ms"
         private const val KEY_LAST_DATE = "last_sensor_date"
         private const val KEY_DAILY_GOAL = "daily_goal"
         private const val KEY_TRACKING_ENABLED = "tracking_enabled"
@@ -387,6 +405,28 @@ class StepRepository private constructor(context: Context) {
         private const val KEY_ATHLETE_NAME = "athlete_name"
         private const val KEY_DEVICE_ID = "device_uuid"
         private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
+        private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
+        private const val VEHICLE_STALE_TIMEOUT_MS = 5 * 60_000L
+        private const val VEHICLE_NOISE_DELTA_CAP = 15
+        private const val CROSS_DAY_SANITY_CAP = 50_000
+
+        internal fun computeHardwareStepDelta(
+            totalStepsSinceBoot: Float,
+            lastRecordedSensor: Float,
+            currentBootEpochMs: Long,
+            savedBootEpochMs: Long
+        ): Int {
+            val currentInt = kotlin.math.round(totalStepsSinceBoot.toDouble()).toInt().coerceAtLeast(0)
+            if (lastRecordedSensor < 0f) return 0
+            val lastInt = kotlin.math.round(lastRecordedSensor.toDouble()).toInt().coerceAtLeast(0)
+            val rebooted = savedBootEpochMs > 0L &&
+                kotlin.math.abs(currentBootEpochMs - savedBootEpochMs) > BOOT_DRIFT_TOLERANCE_MS
+            return when {
+                rebooted -> currentInt
+                currentInt >= lastInt -> currentInt - lastInt
+                else -> currentInt
+            }
+        }
 
         @Volatile
         private var instance: StepRepository? = null
