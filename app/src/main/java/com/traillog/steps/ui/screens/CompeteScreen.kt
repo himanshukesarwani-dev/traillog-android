@@ -199,7 +199,28 @@ fun CompeteScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Showing as ${cloudConfig.athleteName.ifBlank { "Athlete" }}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary
+                )
+                Text(
+                    text = "Edit name",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TrailPalette.Vermilion,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenCloudSetup)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         if (!syncError.isNullOrBlank()) {

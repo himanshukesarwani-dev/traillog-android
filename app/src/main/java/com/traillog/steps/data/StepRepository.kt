@@ -400,9 +400,11 @@ class StepRepository private constructor(context: Context) {
             devId = UUID.randomUUID().toString()
             prefs.edit().putString(KEY_DEVICE_ID, devId).apply()
         }
+        val savedUrl = prefs.getString(KEY_SUPABASE_URL, "").orEmpty()
+        val savedKey = prefs.getString(KEY_SUPABASE_KEY, "").orEmpty()
         return CloudConfig(
-            supabaseUrl = prefs.getString(KEY_SUPABASE_URL, "").orEmpty(),
-            supabaseAnonKey = prefs.getString(KEY_SUPABASE_KEY, "").orEmpty(),
+            supabaseUrl = savedUrl.ifBlank { DEFAULT_SUPABASE_URL },
+            supabaseAnonKey = savedKey.ifBlank { DEFAULT_SUPABASE_ANON_KEY },
             athleteName = prefs.getString(KEY_ATHLETE_NAME, "Athlete").orEmpty(),
             deviceId = devId
         )
@@ -420,6 +422,9 @@ class StepRepository private constructor(context: Context) {
         private const val KEY_SUPABASE_KEY = "supabase_anon_key"
         private const val KEY_ATHLETE_NAME = "athlete_name"
         private const val KEY_DEVICE_ID = "device_uuid"
+        private const val DEFAULT_SUPABASE_URL = "https://jhtuuulbehpvazrdelsf.supabase.co"
+        private const val DEFAULT_SUPABASE_ANON_KEY =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpodHV1dWxiZWhwdmF6cmRlbHNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNTY0OTMsImV4cCI6MjExMjYzMjQ5M30.zimZwzcYrpql0HAzXC-yl-9XxW7d1QtBOe0otxsPl1g"
         private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
         private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
         private const val VEHICLE_STALE_TIMEOUT_MS = 3 * 60_000L
