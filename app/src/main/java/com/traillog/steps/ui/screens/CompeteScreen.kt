@@ -461,7 +461,7 @@ fun RoomInviteQrSheet(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Scan QR or tap code: ${group.inviteCode}",
+                text = "Friends can scan with any camera to download & join · Code: ${group.inviteCode}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary,
                 modifier = Modifier.clickable {

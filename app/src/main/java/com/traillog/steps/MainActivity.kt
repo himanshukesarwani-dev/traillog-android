@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         val dataString = intent?.dataString ?: return
-        if (dataString.contains("/join/") || dataString.contains("traillog://join")) {
+        if (dataString.contains("/join") || dataString.contains("traillog://join")) {
             viewModel.handleDeepLinkInvite(dataString)
         }
     }

@@ -1,7 +1,9 @@
 package com.traillog.steps
 
 import com.traillog.steps.data.RoutePoint
+import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.StepRepository
+import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.sensor.AutoWalkTracker
 import com.traillog.steps.sensor.HumanStepFilter
 import org.junit.Assert.assertEquals
@@ -192,5 +194,15 @@ class TrackingAccuracyTest {
         uptimeMs += 3_500L
         wallMs += 3_500L
         assertEquals(2, filter.filterCounterDelta(2, wallMs, hasStepDetector = true))
+    }
+
+    @Test
+    fun universalQrInviteUrlExtractsCleanCode() {
+        val group = SocialGroup(id = "1", name = "Morning Crew", inviteCode = "K9P4MX", memberCount = 1)
+        val qrUrl = SupabaseSyncClient.buildQrPayload(group)
+        assertTrue(qrUrl.startsWith("https://himanshukesarwani-dev.github.io/traillog-android/join/?code="))
+        assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode(qrUrl))
+        assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("traillog://join/k9p4mx"))
+        assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("k9p4mx"))
     }
 }

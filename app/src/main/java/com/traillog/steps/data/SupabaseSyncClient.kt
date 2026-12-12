@@ -201,6 +201,9 @@ class SupabaseSyncClient {
     }
 
     companion object {
+        private const val INVITE_WEB_BASE =
+            "https://himanshukesarwani-dev.github.io/traillog-android/join/"
+
         fun extractInviteCode(raw: String): String {
             val trimmed = raw.trim()
             if (trimmed.contains("code=")) {
@@ -213,16 +216,16 @@ class SupabaseSyncClient {
         }
 
         fun buildShareText(group: SocialGroup): String {
-            val webLink = "https://traillog.app/join/${group.inviteCode}"
+            val webLink = buildQrPayload(group)
             val appLink = "traillog://join/${group.inviteCode}"
             return "Join my TrailLog room \"${group.name}\" and compete on the live step leaderboard!\n\n" +
                 "Room Code: ${group.inviteCode}\n" +
-                "Open in TrailLog: $appLink\n" +
-                "Invite Link: $webLink"
+                "Download & Join: $webLink\n" +
+                "Already have TrailLog? $appLink"
         }
 
         fun buildQrPayload(group: SocialGroup): String =
-            "traillog://join/${group.inviteCode}"
+            "$INVITE_WEB_BASE?code=${group.inviteCode}"
 
         fun generateInviteCode(): String {
             val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TrailLog — Android Step &amp; Route Tracker</title>
+  <script>
+    if (window.location.search.indexOf("code=") !== -1) {
+      window.location.replace("./join/" + window.location.search);
+    }
+  </script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #161513;
+      color: #edeae2;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .card {
+      max-width: 420px;
+      width: 100%;
+      background: #23211e;
+      border: 1px solid #34312c;
+      border-radius: 22px;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p { margin: 0 0 18px; color: #b5afa3; font-size: 14px; line-height: 1.5; }
+    a {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      background: #e8643d;
+      color: #161513;
+      border-radius: 14px;
+      padding: 15px 18px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>TrailLog for Android</h1>
+    <p>Automatic step counting, OpenStreetMap walk routes, and live friend leaderboard rooms.</p>
+    <a href="https://github.com/himanshukesarwani-dev/traillog-android/releases/download/v1.1.0/TrailLog.apk">
+      Download TrailLog (Android APK)
+    </a>
+  </main>
+</body>
+</html>
