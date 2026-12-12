@@ -75,8 +75,12 @@ class StepRepository private constructor(context: Context) {
         return inVehicleUntilMs > nowMs
     }
 
-    fun recordHardwareSensorReading(totalStepsSinceBoot: Float): Int {
-        val addedDelta: Int
+    /**
+     * Reads the hardware step counter delta and advances the persisted sensor baseline.
+     * Drops 100% of vibration bumps while [isInVehicle] is active so vehicle noise never
+     * leaks into daily totals or builds up a phantom backlog when exiting the vehicle.
+     */
+    fun consumeRawHardwareDelta(totalStepsSinceBoot: Float): Int {
         val nowMs = System.currentTimeMillis()
         synchronized(lock) {
             val today = LocalDate.now().toString()
@@ -98,24 +102,36 @@ class StepRepository private constructor(context: Context) {
                 .putString(KEY_LAST_DATE, today)
                 .apply()
 
-            // When IN_VEHICLE is active, ignore minor road-bump shakes (<= 15 steps per batch)
-            // without ever risking permanent step loss if Android misses an EXIT transition.
-            val vehicleActive = isInVehicle(nowMs)
-            addedDelta = when {
+            if (db.getEntry(today) == null) {
+                db.incrementStepsForDate(today, 0)
+                _entries.value = db.getAllEntries()
+            }
+
+            return when {
                 rawDelta <= 0 -> 0
-                vehicleActive && rawDelta <= VEHICLE_NOISE_DELTA_CAP -> 0
+                isInVehicle(nowMs) -> 0
                 lastDate != null && lastDate != today && rawDelta > CROSS_DAY_SANITY_CAP -> 0
                 else -> rawDelta
             }
-
-            if (addedDelta > 0 || db.getEntry(today) == null) {
-                db.incrementStepsForDate(today, addedDelta)
-                _entries.value = db.getAllEntries()
-            }
         }
+    }
+
+    /** Persists human-verified steps after cadence filtering and notifies listeners. */
+    fun commitVerifiedSteps(steps: Int) {
+        if (steps <= 0) return
+        synchronized(lock) {
+            val today = LocalDate.now().toString()
+            db.incrementStepsForDate(today, steps)
+            _entries.value = db.getAllEntries()
+        }
+        TrailLogWidgetProvider.requestUpdate(appContext)
+        scheduleRealtimePush()
+    }
+
+    fun recordHardwareSensorReading(totalStepsSinceBoot: Float): Int {
+        val addedDelta = consumeRawHardwareDelta(totalStepsSinceBoot)
         if (addedDelta > 0) {
-            TrailLogWidgetProvider.requestUpdate(appContext)
-            scheduleRealtimePush()
+            commitVerifiedSteps(addedDelta)
         }
         return addedDelta
     }
@@ -406,8 +422,7 @@ class StepRepository private constructor(context: Context) {
         private const val KEY_DEVICE_ID = "device_uuid"
         private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
         private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
-        private const val VEHICLE_STALE_TIMEOUT_MS = 5 * 60_000L
-        private const val VEHICLE_NOISE_DELTA_CAP = 15
+        private const val VEHICLE_STALE_TIMEOUT_MS = 3 * 60_000L
         private const val CROSS_DAY_SANITY_CAP = 50_000
 
         internal fun computeHardwareStepDelta(

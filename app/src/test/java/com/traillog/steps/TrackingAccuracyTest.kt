@@ -3,6 +3,7 @@ package com.traillog.steps
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.StepRepository
 import com.traillog.steps.sensor.AutoWalkTracker
+import com.traillog.steps.sensor.HumanStepFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -119,5 +120,77 @@ class TrackingAccuracyTest {
     fun segmentConsistencyRejectsGpsJumpWithLowSteps() {
         assertFalse(AutoWalkTracker.isStepConsistentSegment(distM = 180.0, stepsDelta = 8))
         assertTrue(AutoWalkTracker.isStepConsistentSegment(distM = 90.0, stepsDelta = 95))
+    }
+
+    @Test
+    fun rhythmicHumanWalkCommitsAllInitialStepsWithoutLoss() {
+        val filter = HumanStepFilter()
+        val uptimeBase = 500_000L
+        val wallBase = 1_797_000_000_000L
+        var committed = 0
+
+        // Simulate 6 human walking steps ~550ms apart, counter batching every 2 steps
+        for (i in 0 until 6) {
+            val uptimeMs = uptimeBase + i * 550L
+            val wallMs = wallBase + i * 550L
+            filter.onDetectorStep(uptimeMs, wallMs)
+            if (i % 2 == 1) {
+                committed += filter.filterCounterDelta(2, wallMs, hasStepDetector = true)
+            }
+        }
+        assertEquals(6, committed)
+        assertTrue(filter.recentStepsPerSecond(wallBase + 3_000L) > 0.5)
+
+        // Subsequent steps commit immediately
+        filter.onDetectorStep(uptimeBase + 6 * 550L, wallBase + 6 * 550L)
+        assertEquals(1, filter.filterCounterDelta(1, wallBase + 6 * 550L, hasStepDetector = true))
+    }
+
+    @Test
+    fun erraticBikeBumpsAreRejectedAndExpireWithoutLeakingSteps() {
+        val filter = HumanStepFilter()
+        val intervals = listOf(180L, 310L, 1_450L, 260L, 1_900L, 390L, 220L)
+        var uptimeMs = 100_000L
+        var wallMs = 1_797_000_100_000L
+        var committed = 0
+
+        filter.onDetectorStep(uptimeMs, wallMs)
+        for (dt in intervals) {
+            uptimeMs += dt
+            wallMs += dt
+            filter.onDetectorStep(uptimeMs, wallMs)
+            committed += filter.filterCounterDelta(1, wallMs, hasStepDetector = true)
+        }
+        assertEquals(0, committed)
+
+        // After pending expiry (> 9s idle), stale bumps are cleared
+        assertEquals(0, filter.filterCounterDelta(0, wallMs + 10_000L, hasStepDetector = true))
+    }
+
+    @Test
+    fun isolatedPocketShakesNeverCommitInFallbackMode() {
+        val filter = HumanStepFilter()
+        val wallBase = 1_797_000_200_000L
+        assertEquals(0, filter.filterCounterDelta(3, wallBase, hasStepDetector = false))
+        // Still 0 after expiry even if another isolated 2-bump shake occurs later
+        assertEquals(0, filter.filterCounterDelta(2, wallBase + 12_000L, hasStepDetector = false))
+    }
+
+    @Test
+    fun briefCrosswalkPauseKeepsVerifiedGait() {
+        val filter = HumanStepFilter()
+        var uptimeMs = 200_000L
+        var wallMs = 1_797_000_300_000L
+        for (i in 0 until 6) {
+            uptimeMs += 520L
+            wallMs += 520L
+            filter.onDetectorStep(uptimeMs, wallMs)
+        }
+        assertEquals(6, filter.filterCounterDelta(6, wallMs, hasStepDetector = true))
+
+        // Pause 3.5 seconds at a crosswalk (< VERIFIED_GRACE_MS = 5s)
+        uptimeMs += 3_500L
+        wallMs += 3_500L
+        assertEquals(2, filter.filterCounterDelta(2, wallMs, hasStepDetector = true))
     }
 }

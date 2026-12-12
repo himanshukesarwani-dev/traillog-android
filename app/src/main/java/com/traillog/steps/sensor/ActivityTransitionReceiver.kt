@@ -3,6 +3,7 @@ package com.traillog.steps.sensor
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.google.android.gms.location.ActivityRecognitionResult
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
@@ -10,11 +11,25 @@ import com.traillog.steps.data.StepRepository
 
 class ActivityTransitionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!ActivityTransitionResult.hasResult(intent)) return
-        val result = ActivityTransitionResult.extractResult(intent) ?: return
         val repository = StepRepository.getInstance(context)
         if (!repository.trackingEnabled.value) return
 
+        if (ActivityTransitionResult.hasResult(intent)) {
+            val result = ActivityTransitionResult.extractResult(intent)
+            if (result != null) {
+                handleTransitionResult(context, result)
+            }
+        }
+
+        if (ActivityRecognitionResult.hasResult(intent)) {
+            val recognition = ActivityRecognitionResult.extractResult(intent)
+            if (recognition != null) {
+                handleRecognitionResult(context, recognition)
+            }
+        }
+    }
+
+    private fun handleTransitionResult(context: Context, result: ActivityTransitionResult) {
         for (event in result.transitionEvents) {
             val isVehicle = event.activityType == DetectedActivity.IN_VEHICLE ||
                 event.activityType == DetectedActivity.ON_BICYCLE
@@ -40,6 +55,32 @@ class ActivityTransitionReceiver : BroadcastReceiver() {
                 if (event.activityType == DetectedActivity.STILL) {
                     StepCounterService.notifyVehicleState(context, inVehicle = false)
                 }
+                StepCounterService.notifyWalkTransition(context, started = false)
+            }
+        }
+    }
+
+    private fun handleRecognitionResult(context: Context, result: ActivityRecognitionResult) {
+        val vehicleConf = maxOf(
+            result.getActivityConfidence(DetectedActivity.IN_VEHICLE),
+            result.getActivityConfidence(DetectedActivity.ON_BICYCLE)
+        )
+        val footConf = maxOf(
+            result.getActivityConfidence(DetectedActivity.WALKING),
+            result.getActivityConfidence(DetectedActivity.ON_FOOT),
+            result.getActivityConfidence(DetectedActivity.RUNNING)
+        )
+        val stillConf = result.getActivityConfidence(DetectedActivity.STILL)
+
+        when {
+            vehicleConf >= 55 && footConf < 35 -> {
+                StepCounterService.notifyVehicleState(context, inVehicle = true)
+            }
+            footConf >= 65 && vehicleConf < 25 -> {
+                StepCounterService.notifyVehicleState(context, inVehicle = false)
+            }
+            stillConf >= 80 && vehicleConf < 25 -> {
+                StepCounterService.notifyVehicleState(context, inVehicle = false)
                 StepCounterService.notifyWalkTransition(context, started = false)
             }
         }

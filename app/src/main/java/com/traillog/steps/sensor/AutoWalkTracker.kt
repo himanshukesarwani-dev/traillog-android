@@ -248,17 +248,15 @@ class AutoWalkTracker(
         val dopplerSpeed = if (hasDoppler) location.speed.toDouble() else 0.0
 
         // Speed + cadence vehicle detector:
-        // Fast runners (> 2.8 m/s) have high cadence (>= 1.2 steps/sec); riders/drivers do not.
+        // Fast runners (> 2.5 m/s) have high cadence (>= 1.2 steps/sec); riders/drivers do not.
         if (hasDoppler && dopplerSpeed > INSTANT_VEHICLE_SPEED_MPS) {
-            rollbackTrailingFastPoints(ts)
-            finishWalkIfActive()
+            cutOffVehicleWalk(ts, nowMs)
             return
         }
         if (hasDoppler && dopplerSpeed > RIDING_SUSPECT_SPEED_MPS && cadenceSps < MIN_RUNNING_CADENCE_SPS) {
             highSpeedStrikes++
             if (highSpeedStrikes >= 2) {
-                rollbackTrailingFastPoints(ts)
-                finishWalkIfActive()
+                cutOffVehicleWalk(ts, nowMs)
             }
             return
         }
@@ -281,8 +279,7 @@ class AutoWalkTracker(
                 }
                 highSpeedStrikes++
                 if (highSpeedStrikes >= 2) {
-                    rollbackTrailingFastPoints(ts)
-                    finishWalkIfActive()
+                    cutOffVehicleWalk(ts, nowMs)
                 }
                 return
             }
@@ -290,8 +287,7 @@ class AutoWalkTracker(
             if (segmentSpeed > RIDING_SUSPECT_SPEED_MPS && cadenceSps < MIN_RUNNING_CADENCE_SPS) {
                 highSpeedStrikes++
                 if (highSpeedStrikes >= 2) {
-                    rollbackTrailingFastPoints(ts)
-                    finishWalkIfActive()
+                    cutOffVehicleWalk(ts, nowMs)
                 }
                 return
             }
@@ -403,15 +399,21 @@ class AutoWalkTracker(
         }
     }
 
+    private fun cutOffVehicleWalk(pointTs: Long, nowMs: Long) {
+        repository.setInVehicle(true, nowMs)
+        rollbackTrailingFastPoints(pointTs)
+        finishWalkIfActive()
+    }
+
     companion object {
         private const val BURST_WINDOW_MS = 25_000L
         private const val BURST_START_STEPS = 25
         private const val ACTIVITY_MIN_STEPS_TO_START = 10
         private const val CADENCE_WINDOW_MS = 12_000L
-        private const val IDLE_TIMEOUT_MS = 90_000L
-        private const val STILL_EXIT_GRACE_MS = 35_000L
-        private const val IDLE_CHECK_INTERVAL_MS = 20_000L
-        private const val MAX_STEP_GAP_FOR_POINT_MS = 30_000L
+        private const val IDLE_TIMEOUT_MS = 30_000L
+        private const val STILL_EXIT_GRACE_MS = 10_000L
+        private const val IDLE_CHECK_INTERVAL_MS = 10_000L
+        private const val MAX_STEP_GAP_FOR_POINT_MS = 20_000L
         private const val STALE_PREWALK_TOLERANCE_MS = 5_000L
         private const val GPS_INTERVAL_MS = 3_000L
         private const val GPS_MIN_INTERVAL_MS = 2_000L
@@ -419,8 +421,8 @@ class AutoWalkTracker(
         private const val MAX_ACCURACY_M = 18f
         private const val MIN_POINT_SPACING_M = 8.0
         private const val NOISE_ACCURACY_FACTOR = 0.65
-        private const val RIDING_SUSPECT_SPEED_MPS = 2.8 // ~10.1 km/h unless high running cadence
-        private const val INSTANT_VEHICLE_SPEED_MPS = 5.0 // ~18 km/h immediate vehicle cutoff
+        private const val RIDING_SUSPECT_SPEED_MPS = 2.5 // ~9.0 km/h unless high running cadence
+        private const val INSTANT_VEHICLE_SPEED_MPS = 4.2 // ~15.1 km/h immediate vehicle cutoff
         private const val MIN_RUNNING_CADENCE_SPS = 1.2
         private const val MIN_SAVE_STEPS = 120
         private const val MIN_SAVE_POINTS = 6

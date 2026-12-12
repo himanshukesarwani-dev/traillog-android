@@ -26,6 +26,9 @@ import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionRequest
 import com.google.android.gms.location.DetectedActivity
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import com.traillog.steps.MainActivity
 import com.traillog.steps.data.StepRepository
 import java.text.NumberFormat
@@ -34,14 +37,18 @@ import java.time.LocalDate
 class StepCounterService : Service(), SensorEventListener {
 
     private lateinit var sensorManager: SensorManager
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var repository: StepRepository
     private lateinit var walkTracker: AutoWalkTracker
+    private val stepFilter = HumanStepFilter()
     private var stepCounterSensor: Sensor? = null
     private var stepDetectorSensor: Sensor? = null
     private var significantMotionSensor: Sensor? = null
     private var transitionsRegistered = false
+    private var activityUpdatesActive = false
     private var sensorsRegistered = false
     private var detectorFlushCounter = 0
+    private var lastVehicleProbeMs = 0L
 
     private val significantMotionListener = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
@@ -60,6 +67,7 @@ class StepCounterService : Service(), SensorEventListener {
         super.onCreate()
         repository = StepRepository.getInstance(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         stepCounterSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
         significantMotionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
@@ -68,7 +76,10 @@ class StepCounterService : Service(), SensorEventListener {
             repository = repository,
             onStateUpdated = {
                 updateNotification(currentTodaySteps())
-                if (!walkTracker.isWalkActive()) {
+                if (walkTracker.isWalkActive() || repository.isInVehicle()) {
+                    startActivityUpdates()
+                } else {
+                    stopActivityUpdates()
                     armSignificantMotion()
                 }
             }
@@ -79,7 +90,9 @@ class StepCounterService : Service(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stopActivityUpdates()
                 unregisterActivityTransitions()
+                stepFilter.resetAll()
                 walkTracker.stop()
                 stopSelf()
                 return START_NOT_STICKY
@@ -87,6 +100,7 @@ class StepCounterService : Service(), SensorEventListener {
             ACTION_WALK_ENTER -> {
                 val fromUi = intent.getBooleanExtra(EXTRA_FROM_UI, false)
                 startForegroundCompat(buildNotification(currentTodaySteps()), fromUi)
+                startActivityUpdates()
                 flushHardwareStepCounter()
                 walkTracker.onActivityTransitionWalkStarted()
                 return START_STICKY
@@ -94,6 +108,9 @@ class StepCounterService : Service(), SensorEventListener {
             ACTION_WALK_EXIT -> {
                 flushHardwareStepCounter()
                 walkTracker.onActivityTransitionStill()
+                if (!walkTracker.isWalkActive() && !repository.isInVehicle()) {
+                    stopActivityUpdates()
+                }
                 return START_STICKY
             }
             ACTION_VEHICLE_STATE -> {
@@ -101,7 +118,11 @@ class StepCounterService : Service(), SensorEventListener {
                 flushHardwareStepCounter()
                 repository.setInVehicle(inVehicle)
                 if (inVehicle) {
+                    stepFilter.resetAll()
                     walkTracker.finishWalkIfActive()
+                    startActivityUpdates()
+                } else if (!walkTracker.isWalkActive()) {
+                    stopActivityUpdates()
                 }
                 updateNotification(currentTodaySteps())
                 return START_STICKY
@@ -223,6 +244,36 @@ class StepCounterService : Service(), SensorEventListener {
         return PendingIntent.getBroadcast(this, 2002, intent, flags)
     }
 
+    private fun activityRecognitionPendingIntent(): PendingIntent {
+        val intent = Intent(this, ActivityTransitionReceiver::class.java)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        return PendingIntent.getBroadcast(this, 2003, intent, flags)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startActivityUpdates() {
+        if (activityUpdatesActive || !hasActivityPermission()) return
+        runCatching {
+            ActivityRecognition.getClient(this)
+                .requestActivityUpdates(6_000L, activityRecognitionPendingIntent())
+                .addOnSuccessListener { activityUpdatesActive = true }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopActivityUpdates() {
+        if (!activityUpdatesActive) return
+        runCatching {
+            ActivityRecognition.getClient(this)
+                .removeActivityUpdates(activityRecognitionPendingIntent())
+        }
+        activityUpdatesActive = false
+    }
+
     private fun startForegroundCompat(notification: Notification, fromUi: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val canUseLocationType = hasLocationPermission() && (fromUi || hasBackgroundLocationPermission())
@@ -245,15 +296,37 @@ class StepCounterService : Service(), SensorEventListener {
         when (event?.sensor?.type) {
             Sensor.TYPE_STEP_COUNTER -> {
                 val totalSinceBoot = event.values.firstOrNull() ?: return
-                val delta = repository.recordHardwareSensorReading(totalSinceBoot)
-                if (delta > 0) {
-                    walkTracker.onStepDelta(delta)
+                val nowMs = System.currentTimeMillis()
+                val rawDelta = repository.consumeRawHardwareDelta(totalSinceBoot)
+                if (repository.isInVehicle(nowMs)) {
+                    stepFilter.resetAll()
+                    updateNotification(currentTodaySteps())
+                    return
+                }
+                val verifiedDelta = stepFilter.filterCounterDelta(
+                    rawDelta = rawDelta,
+                    nowMs = nowMs,
+                    hasStepDetector = stepDetectorSensor != null
+                )
+                if (verifiedDelta > 0) {
+                    repository.commitVerifiedSteps(verifiedDelta)
+                    walkTracker.onStepDelta(verifiedDelta)
                 }
                 updateNotification(currentTodaySteps())
             }
             Sensor.TYPE_STEP_DETECTOR -> {
-                if (repository.isInVehicle()) return
-                walkTracker.onStepDetectedPing()
+                val nowMs = System.currentTimeMillis()
+                val stepTimestampMs = event.timestamp / 1_000_000L
+                val gaitOk = stepFilter.onDetectorStep(stepTimestampMs, nowMs)
+                if (repository.isInVehicle(nowMs)) {
+                    if (gaitOk) {
+                        probeVehicleExitOnRhythmicWalk(nowMs)
+                    }
+                    return
+                }
+                if (gaitOk) {
+                    walkTracker.onStepDetectedPing()
+                }
                 detectorFlushCounter++
                 if (detectorFlushCounter >= 2) {
                     detectorFlushCounter = 0
@@ -263,9 +336,26 @@ class StepCounterService : Service(), SensorEventListener {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun probeVehicleExitOnRhythmicWalk(nowMs: Long) {
+        if (nowMs - lastVehicleProbeMs < 8_000L || !hasLocationPermission()) return
+        lastVehicleProbeMs = nowMs
+        runCatching {
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { location ->
+                    if (location != null && (!location.hasSpeed() || location.speed < 2.3f)) {
+                        repository.setInVehicle(false)
+                        walkTracker.onStepDetectedPing()
+                        flushHardwareStepCounter()
+                    }
+                }
+        }
+    }
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
+        stopActivityUpdates()
         unregisterActivityTransitions()
         walkTracker.stop()
         sensorManager.unregisterListener(this)
