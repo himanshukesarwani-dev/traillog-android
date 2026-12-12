@@ -574,12 +574,22 @@ fun OsmRouteMapView(
 
     val mapView = remember(context, interactive) {
         ensureOsmConfigured(context)
-        MapView(context).apply {
+        object : MapView(context) {
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean {
+                return if (interactive) super.onInterceptTouchEvent(ev) else false
+            }
+
+            override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+                return if (interactive) super.dispatchTouchEvent(ev) else false
+            }
+        }.apply {
             setTileSource(TileSourceFactory.MAPNIK)
             isTilesScaledToDpi = true
             maxZoomLevel = 18.0
             minZoomLevel = 4.0
             setMultiTouchControls(interactive)
+            isClickable = interactive
+            isFocusable = interactive
             zoomController.setVisibility(
                 if (interactive) {
                     CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT
@@ -587,9 +597,6 @@ fun OsmRouteMapView(
                     CustomZoomButtonsController.Visibility.NEVER
                 }
             )
-            if (!interactive) {
-                setOnTouchListener { _, _ -> true }
-            }
         }
     }
 

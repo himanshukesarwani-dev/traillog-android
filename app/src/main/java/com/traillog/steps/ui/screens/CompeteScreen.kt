@@ -76,10 +76,15 @@ fun CompeteScreen(
     onOpenCreateGroup: () -> Unit,
     onOpenJoinGroup: () -> Unit,
     onOpenCloudSetup: () -> Unit,
+    isVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    DisposableEffect(Unit) {
-        onStartPolling()
+    DisposableEffect(isVisible) {
+        if (isVisible) {
+            onStartPolling()
+        } else {
+            onStopPolling()
+        }
         onDispose { onStopPolling() }
     }
 

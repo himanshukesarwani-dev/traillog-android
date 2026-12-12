@@ -15,24 +15,35 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -173,7 +183,7 @@ private fun TrailLogRoot(
     val syncError by viewModel.syncError.collectAsState()
     val pendingInviteCode by viewModel.pendingInviteCode.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var selectedWalk by remember { mutableStateOf<WalkSession?>(null) }
     var selectedDayDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
     var inviteQrGroup by remember { mutableStateOf<SocialGroup?>(null) }
@@ -185,7 +195,7 @@ private fun TrailLogRoot(
 
     LaunchedEffect(pendingInviteCode) {
         if (!pendingInviteCode.isNullOrBlank()) {
-            selectedTab = 2
+            pagerState.animateScrollToPage(2)
             if (cloudConfig.isConfigured) {
                 showJoinGroupSheet = true
             } else {
@@ -338,11 +348,8 @@ private fun TrailLogRoot(
     val overallAnalytics = remember(entries, walks, dailyGoal) {
         viewModel.buildOverallAnalytics(entries, walks, dailyGoal)
     }
-
-    val headerLabel = when (selectedTab) {
-        0 -> todayDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
-        1 -> "Overview"
-        else -> "Rooms"
+    val todayTitle = remember(todayKey) {
+        todayDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
     }
 
     val nf = NumberFormat.getIntegerInstance()
@@ -360,11 +367,22 @@ private fun TrailLogRoot(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = headerLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TrailPalette.InkPrimary
-                )
+                Crossfade(
+                    targetState = pagerState.currentPage,
+                    animationSpec = tween(durationMillis = 160),
+                    label = "headerTitle"
+                ) { page ->
+                    val label = when (page) {
+                        0 -> todayTitle
+                        1 -> "Overview"
+                        else -> "Rooms"
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TrailPalette.InkPrimary
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = TrailPalette.StoneSurface,
@@ -407,37 +425,68 @@ private fun TrailLogRoot(
                     border = BorderStroke(1.dp, TrailPalette.RuleLine),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    val indicatorFraction =
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(4.dp)
                     ) {
-                        listOf("Today", "Overview", "Rooms").forEachIndexed { idx, label ->
-                            val active = selectedTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 46.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (active) TrailPalette.InkPrimary else Color.Transparent
+                        val tabWidth = maxWidth / 3f
+                        Box(
+                            modifier = Modifier
+                                .offset(x = tabWidth * indicatorFraction)
+                                .width(tabWidth)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(TrailPalette.InkPrimary)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("Today", "Overview", "Rooms").forEachIndexed { idx, label ->
+                                val active = pagerState.currentPage == idx
+                                val proximity =
+                                    (1f - kotlin.math.abs(indicatorFraction - idx)).coerceIn(0f, 1f)
+                                val interactionSource = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .semantics {
+                                            role = Role.Tab
+                                            selected = active
+                                        }
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null
+                                        ) {
+                                            scope.launch {
+                                                pagerState.animateScrollToPage(
+                                                    page = idx,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                        stiffness = Spring.StiffnessMediumLow
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = lerp(
+                                            TrailPalette.InkSecondary,
+                                            TrailPalette.PuttyGround,
+                                            proximity
+                                        ),
+                                        textAlign = TextAlign.Center
                                     )
-                                    .semantics {
-                                        role = Role.Tab
-                                        selected = active
-                                    }
-                                    .clickable { selectedTab = idx }
-                                    .padding(horizontal = 8.dp, vertical = 11.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) TrailPalette.PuttyGround else TrailPalette.InkSecondary,
-                                    textAlign = TextAlign.Center
-                                )
+                                }
                             }
                         }
                     }
@@ -445,12 +494,14 @@ private fun TrailLogRoot(
             }
         }
     ) { innerPadding ->
-        Box(
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 2,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) {
-            when (selectedTab) {
+        ) { page ->
+            when (page) {
                 0 -> TodayScreen(
                     todayEntry = todayEntry,
                     todayWalks = todayWalks,
@@ -491,7 +542,8 @@ private fun TrailLogRoot(
                     onScanQrToJoin = launchQrScanner,
                     onOpenCreateGroup = { showCreateGroupSheet = true },
                     onOpenJoinGroup = { showJoinGroupSheet = true },
-                    onOpenCloudSetup = { showCloudSetupSheet = true }
+                    onOpenCloudSetup = { showCloudSetupSheet = true },
+                    isVisible = pagerState.settledPage == 2
                 )
             }
         }
