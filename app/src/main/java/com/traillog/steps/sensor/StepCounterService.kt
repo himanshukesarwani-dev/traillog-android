@@ -30,6 +30,7 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.traillog.steps.MainActivity
+import com.traillog.steps.R
 import com.traillog.steps.data.StepRepository
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -449,7 +450,7 @@ class StepCounterService : Service(), SensorEventListener {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(R.drawable.ic_stat_traillog)
             .setContentTitle("$formattedSteps steps today")
             .setContentText(statusLine)
             .setOngoing(true)
