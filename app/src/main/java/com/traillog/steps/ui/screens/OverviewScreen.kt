@@ -47,11 +47,20 @@ import com.traillog.steps.data.WeeklyDayRow
 import com.traillog.steps.data.WeeklySummary
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+private data class TrendBarItem(
+    val label: String,
+    val value: Int,
+    val highlight: Boolean
+)
 
 @Composable
 fun OverviewScreen(
@@ -65,6 +74,7 @@ fun OverviewScreen(
 ) {
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
+    var selectedWeekIdx by remember { mutableStateOf(0) }
     var viewedMonth by remember { mutableStateOf(currentMonth) }
     var selectedDate by remember { mutableStateOf(today) }
 
@@ -72,8 +82,23 @@ fun OverviewScreen(
     val walksByDate = remember(walks) { walks.groupBy { it.date } }
     val nf = NumberFormat.getIntegerInstance()
     val monthTitleFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    val shortMonthFmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
     val selectedFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
     val rangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+
+    val clampedWeekIdx = selectedWeekIdx.coerceIn(0, (weeks.lastIndex).coerceAtLeast(0))
+    val activeWeek = weeks.getOrNull(clampedWeekIdx)
+
+    val weekTrendBars = remember(weeks, today) {
+        val thisWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val byStart = weeks.associateBy { it.weekStart }
+        (5L downTo 0L).map { offset ->
+            val ws = thisWeekStart.minusWeeks(offset)
+            val total = byStart[ws]?.totalSteps ?: 0
+            val label = if (offset == 0L) "Now" else ws.format(rangeFmt)
+            TrendBarItem(label = label, value = total, highlight = offset == 0L)
+        }
+    }
 
     val firstOfMonth = viewedMonth.atDay(1)
     val startPad = firstOfMonth.dayOfWeek.value - 1
@@ -81,35 +106,144 @@ fun OverviewScreen(
     val totalSlots = ((startPad + daysInMonth + 6) / 7) * 7
     val rowsCount = totalSlots / 7
 
+    val viewedMonthDays = remember(viewedMonth, entryMap, today) {
+        (1..daysInMonth).map { day ->
+            val date = viewedMonth.atDay(day)
+            val steps = if (date.isAfter(today)) 0 else (entryMap[date.toString()]?.steps ?: 0)
+            date to steps
+        }
+    }
+    val viewedMonthTotal = remember(viewedMonthDays) { viewedMonthDays.sumOf { it.second } }
+    val viewedMonthActiveDays = remember(viewedMonthDays) { viewedMonthDays.count { it.second > 0 } }
+    val viewedMonthGoalMet = remember(viewedMonthDays, dailyGoal) {
+        viewedMonthDays.count { it.second >= dailyGoal }
+    }
+    val viewedMonthElapsedDays = remember(viewedMonth, viewedMonthDays, today) {
+        viewedMonthDays.count { !it.first.isAfter(today) }.coerceAtLeast(1)
+    }
+
+    val prevMonth = viewedMonth.minusMonths(1)
+    val prevMonthTotal = remember(prevMonth, entryMap) {
+        (1..prevMonth.lengthOfMonth()).sumOf { day ->
+            entryMap[prevMonth.atDay(day).toString()]?.steps ?: 0
+        }
+    }
+
     val selectedKey = selectedDate.toString()
     val selectedSteps = entryMap[selectedKey]?.steps ?: 0
     val selectedWalks = walksByDate[selectedKey].orEmpty()
     val mappedKm = selectedWalks.sumOf { it.distanceMeters } / 1000.0
     val estKm = (selectedSteps * 0.74) / 1000.0
-    val maxMonth = analytics.monthlyTotals.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+
+    val sixMonthBars = remember(analytics.monthlyTotals) {
+        analytics.monthlyTotals.mapIndexed { idx, (label, total) ->
+            TrendBarItem(
+                label = label,
+                value = total,
+                highlight = idx == analytics.monthlyTotals.lastIndex
+            )
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        // 1. Weekly Update first
-        item(key = "weeks_header") {
+        // 1. Overall
+        item(key = "overall_section") {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Weekly",
+                text = "Overall",
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
             Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = nf.format(analytics.totalSteps),
+                style = MaterialTheme.typography.displayMedium,
+                color = TrailPalette.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "all-time steps · ${analytics.activeDays} active days",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AnalyticsMetric("%.1f km".format(analytics.totalDistanceKm), "Total distance")
+                AnalyticsMetric(nf.format(analytics.dailyAverage), "Daily avg")
+                AnalyticsMetric("${analytics.currentStreak}d", "Streak")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AnalyticsMetric(nf.format(analytics.bestDaySteps), "Best day")
+                AnalyticsMetric(analytics.goalMetDays.toString(), "Goals met")
+                AnalyticsMetric(analytics.totalRoutesMapped.toString(), "Routes")
+            }
         }
 
-        itemsIndexed(weeks, key = { _, w -> "week_${w.weekStart}" }) { idx, week ->
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (idx > 0) {
-                    Spacer(modifier = Modifier.height(26.dp))
+        // 2. Week
+        if (activeWeek != null) {
+            item(key = "week_section") {
+                SectionSpacerDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Week",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(
+                            onClick = { if (clampedWeekIdx < weeks.lastIndex) selectedWeekIdx = clampedWeekIdx + 1 },
+                            enabled = clampedWeekIdx < weeks.lastIndex,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(TrailPalette.StoneSurface)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                                contentDescription = "Previous week",
+                                tint = if (clampedWeekIdx < weeks.lastIndex) TrailPalette.InkPrimary else TrailPalette.InkDisabled
+                            )
+                        }
+                        IconButton(
+                            onClick = { if (clampedWeekIdx > 0) selectedWeekIdx = clampedWeekIdx - 1 },
+                            enabled = clampedWeekIdx > 0,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(TrailPalette.StoneSurface)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = "Next week",
+                                tint = if (clampedWeekIdx > 0) TrailPalette.InkPrimary else TrailPalette.InkDisabled
+                            )
+                        }
+                    }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Text(
-                    text = nf.format(week.totalSteps),
+                    text = nf.format(activeWeek.totalSteps),
                     style = MaterialTheme.typography.displayMedium,
                     color = TrailPalette.InkPrimary
                 )
@@ -119,23 +253,23 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = week.label,
+                        text = activeWeek.label,
                         style = MaterialTheme.typography.bodyMedium,
                         color = TrailPalette.InkSecondary
                     )
                     Text(
-                        text = "${week.weekStart.format(rangeFmt)} – ${week.weekEnd.format(rangeFmt)}",
+                        text = "${activeWeek.weekStart.format(rangeFmt)} – ${activeWeek.weekEnd.format(rangeFmt)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TrailPalette.InkSecondary
                     )
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                MinimalWeekBars(days = week.days, dailyGoal = dailyGoal)
+                MinimalWeekBars(days = activeWeek.days, dailyGoal = dailyGoal)
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    week.days
+                    activeWeek.days
                         .filter { !it.date.isAfter(today) }
                         .reversed()
                         .forEach { day ->
@@ -158,14 +292,41 @@ fun OverviewScreen(
             }
         }
 
-        // 2. Monthly Calendar second
-        item(key = "calendar_section") {
-            Spacer(modifier = Modifier.height(26.dp))
-            HorizontalDivider(color = TrailPalette.RuleLine)
-            Spacer(modifier = Modifier.height(22.dp))
+        // 3. Week Trend
+        item(key = "week_trend_section") {
+            SectionSpacerDivider()
+
+            val currentWeekTotal = weekTrendBars.lastOrNull()?.value ?: 0
+            val prevWeekTotal = weekTrendBars.getOrNull(weekTrendBars.lastIndex - 1)?.value ?: 0
+            val weekDeltaText = formatDeltaCaption(
+                current = currentWeekTotal,
+                previous = prevWeekTotal,
+                unit = "last wk",
+                dailyAvg = weeks.firstOrNull()?.dailyAverage ?: 0,
+                nf = nf
+            )
 
             Text(
-                text = "Calendar",
+                text = "Week Trend",
+                style = MaterialTheme.typography.headlineSmall,
+                color = TrailPalette.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = weekDeltaText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            MinimalTrendBars(items = weekTrendBars)
+        }
+
+        // 4. Month
+        item(key = "month_section") {
+            SectionSpacerDivider()
+
+            Text(
+                text = "Month",
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
@@ -217,6 +378,19 @@ fun OverviewScreen(
                     )
                 }
             }
+
+            Text(
+                text = nf.format(viewedMonthTotal),
+                style = MaterialTheme.typography.displayMedium,
+                color = TrailPalette.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "$viewedMonthActiveDays active days · $viewedMonthGoalMet goals met",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary
+            )
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier
@@ -350,115 +524,198 @@ fun OverviewScreen(
             }
         }
 
-        // 3. Overall Analytics last
-        item(key = "overall_analytics") {
-            Spacer(modifier = Modifier.height(26.dp))
-            HorizontalDivider(color = TrailPalette.RuleLine)
-            Spacer(modifier = Modifier.height(22.dp))
+        // 5. Month Trend
+        item(key = "month_trend_section") {
+            SectionSpacerDivider()
 
-            Text(
-                text = "Overall",
-                style = MaterialTheme.typography.headlineSmall,
-                color = TrailPalette.InkPrimary
+            val monthAvg = viewedMonthTotal / viewedMonthElapsedDays
+            val monthDeltaText = formatDeltaCaption(
+                current = viewedMonthTotal,
+                previous = prevMonthTotal,
+                unit = prevMonth.format(shortMonthFmt),
+                dailyAvg = monthAvg,
+                nf = nf
             )
-            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = nf.format(analytics.totalSteps),
-                style = MaterialTheme.typography.displayMedium,
+                text = "Month Trend",
+                style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "all-time steps · ${analytics.activeDays} active days",
+                text = "${viewedMonth.format(monthTitleFmt)} · $monthDeltaText",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                AnalyticsMetric("%.1f km".format(analytics.totalDistanceKm), "Total distance")
-                AnalyticsMetric(nf.format(analytics.dailyAverage), "Daily avg")
-                AnalyticsMetric("${analytics.currentStreak}d", "Streak")
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                AnalyticsMetric(nf.format(analytics.bestDaySteps), "Best day")
-                AnalyticsMetric(analytics.goalMetDays.toString(), "Goals met")
-                AnalyticsMetric(analytics.totalRoutesMapped.toString(), "Routes")
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider(color = TrailPalette.RuleLine)
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "6-Month Trend",
-                style = MaterialTheme.typography.titleMedium,
-                color = TrailPalette.InkPrimary
-            )
             Spacer(modifier = Modifier.height(16.dp))
 
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(84.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+            MonthlyDailyTrendBars(
+                days = viewedMonthDays,
+                dailyGoal = dailyGoal,
+                today = today
+            )
+        }
+
+        // 6. 6-Month Trend
+        item(key = "six_month_trend_section") {
+            SectionSpacerDivider()
+
+            val sixMonthTotal = sixMonthBars.sumOf { it.value }
+            Text(
+                text = "6-Month Trend",
+                style = MaterialTheme.typography.headlineSmall,
+                color = TrailPalette.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${nf.format(sixMonthTotal)} steps over last 6 months",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            MinimalTrendBars(items = sixMonthBars)
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionSpacerDivider() {
+    Spacer(modifier = Modifier.height(26.dp))
+    HorizontalDivider(color = TrailPalette.RuleLine)
+    Spacer(modifier = Modifier.height(22.dp))
+}
+
+private fun formatDeltaCaption(
+    current: Int,
+    previous: Int,
+    unit: String,
+    dailyAvg: Int,
+    nf: NumberFormat
+): String {
+    val avgPart = "${nf.format(dailyAvg)} daily avg"
+    if (previous <= 0) return avgPart
+    val pct = (((current - previous).toDouble() / previous) * 100.0).roundToInt()
+    val sign = if (pct > 0) "+" else ""
+    return "$avgPart · $sign$pct% vs $unit"
+}
+
+@Composable
+private fun MinimalTrendBars(items: List<TrendBarItem>) {
+    val maxVal = items.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            items.forEach { item ->
+                val ratio = (item.value.toFloat() / maxVal).coerceIn(0f, 1f)
+                val barDp = if (item.value == 0) 6.dp else (82f * ratio).coerceAtLeast(12f).dp
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.BottomCenter
                 ) {
-                    analytics.monthlyTotals.forEachIndexed { idx, (_, total) ->
-                        val ratio = (total.toFloat() / maxMonth).coerceIn(0f, 1f)
-                        val barDp = if (total == 0) 6.dp else (82f * ratio).coerceAtLeast(12f).dp
-                        val isCurrent = idx == analytics.monthlyTotals.lastIndex
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(12.dp)
-                                    .height(barDp)
-                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                    .background(
-                                        when {
-                                            total == 0 -> TrailPalette.StoneSurface
-                                            isCurrent -> TrailPalette.Vermilion
-                                            else -> TrailPalette.InkPrimary
-                                        }
-                                    )
+                    Box(
+                        modifier = Modifier
+                            .width(14.dp)
+                            .height(barDp)
+                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                            .background(
+                                when {
+                                    item.value == 0 -> TrailPalette.StoneSurface
+                                    item.highlight -> TrailPalette.Vermilion
+                                    else -> TrailPalette.InkPrimary
+                                }
                             )
-                        }
-                    }
-                }
-                HorizontalDivider(color = TrailPalette.RuleLine)
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    analytics.monthlyTotals.forEach { (monthLabel, _) ->
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = monthLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TrailPalette.InkSecondary
-                            )
-                        }
-                    }
+                    )
                 }
             }
+        }
+        HorizontalDivider(color = TrailPalette.RuleLine)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            items.forEach { item ->
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (item.highlight) TrailPalette.Vermilion else TrailPalette.InkSecondary
+                    )
+                }
+            }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(20.dp))
+@Composable
+private fun MonthlyDailyTrendBars(
+    days: List<Pair<LocalDate, Int>>,
+    dailyGoal: Int,
+    today: LocalDate
+) {
+    val maxSteps = max(dailyGoal, days.maxOfOrNull { it.second } ?: dailyGoal).coerceAtLeast(1)
+    val goalRatio = (dailyGoal.toFloat() / maxSteps).coerceIn(0.1f, 1f)
+    val lastDay = days.size
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+        ) {
+            HorizontalDivider(
+                color = TrailPalette.RuleLine.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = (72f * goalRatio).dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                days.forEach { (date, steps) ->
+                    val ratio = (steps.toFloat() / maxSteps).coerceIn(0f, 1f)
+                    val barDp = when {
+                        date.isAfter(today) || steps == 0 -> 4.dp
+                        else -> (72f * ratio).coerceAtLeast(10f).dp
+                    }
+                    val color = when {
+                        date.isAfter(today) || steps == 0 -> TrailPalette.StoneSurface
+                        date == today -> TrailPalette.Vermilion
+                        steps >= dailyGoal -> TrailPalette.ForestGreen
+                        else -> TrailPalette.InkPrimary
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(barDp)
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(color)
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = TrailPalette.RuleLine)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("1", "10", "20", lastDay.toString()).forEach { mark ->
+                Text(
+                    text = mark,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TrailPalette.InkSecondary
+                )
+            }
         }
     }
 }
