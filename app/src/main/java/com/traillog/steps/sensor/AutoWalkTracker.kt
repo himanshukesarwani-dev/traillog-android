@@ -285,7 +285,11 @@ class AutoWalkTracker(
             if (ts <= prev.timestampMs) return
             val distM = haversineMeters(prev.lat, prev.lng, location.latitude, location.longitude)
             // Require distance above GPS uncertainty noise floor to prevent indoor zig-zag drift
-            val minSpacing = max(MIN_POINT_SPACING_M, accuracy * NOISE_ACCURACY_FACTOR)
+            val minSpacing = if (accuracy <= OPEN_SKY_POINT_ACCURACY_M) {
+                max(OPEN_SKY_MIN_POINT_SPACING_M, accuracy * NOISE_ACCURACY_FACTOR)
+            } else {
+                max(MIN_POINT_SPACING_M, accuracy * NOISE_ACCURACY_FACTOR)
+            }
             if (distM < minSpacing) {
                 if (justResumedFromBreak) {
                     justResumedFromBreak = false
@@ -465,7 +469,10 @@ class AutoWalkTracker(
         private const val GPS_MIN_INTERVAL_MS = 2_000L
         private const val GPS_MIN_DISTANCE_M = 6f
         private const val MAX_ACCURACY_M = 18f
+        private const val OPEN_SKY_POINT_ACCURACY_M = 7f
+        private const val OPEN_SKY_MAX_MEDIAN_ACCURACY_M = 8.0f
         private const val MIN_POINT_SPACING_M = 8.0
+        private const val OPEN_SKY_MIN_POINT_SPACING_M = 5.5
         private const val NOISE_ACCURACY_FACTOR = 0.65
         private const val RIDING_SUSPECT_SPEED_MPS = 2.5 // ~9.0 km/h unless high running cadence
         private const val INSTANT_VEHICLE_SPEED_MPS = 4.2 // ~15.1 km/h immediate vehicle cutoff
@@ -476,6 +483,11 @@ class AutoWalkTracker(
         private const val MIN_DISPLACEMENT_M = 55.0
         private const val MIN_METERS_PER_STEP = 0.25
         private const val MAX_METERS_PER_STEP = 1.35
+        private const val COMPACT_SAVE_STEPS = 250
+        private const val COMPACT_SAVE_POINTS = 4
+        private const val COMPACT_SAVE_DISTANCE_M = 60.0
+        private const val COMPACT_DISPLACEMENT_M = 22.0
+        private const val COMPACT_MIN_METERS_PER_STEP = 0.08
         private const val MAX_PARK_BREAK_MS = 45 * 60_000L
         private const val MAX_PARK_BOUNDARY_DIST_M = 200.0
         private const val MAX_BREAK_RESUME_DRIFT_M = 350.0
@@ -512,16 +524,36 @@ class AutoWalkTracker(
             steps: Int,
             distanceMeters: Double
         ): Boolean {
-            if (points.size < MIN_SAVE_POINTS) return false
-            if (steps < MIN_SAVE_STEPS) return false
-            if (distanceMeters < MIN_SAVE_DISTANCE_M) return false
+            if (steps <= 0 || points.isEmpty()) return false
             val metersPerStep = distanceMeters / steps.toDouble()
-            if (metersPerStep < MIN_METERS_PER_STEP || metersPerStep > MAX_METERS_PER_STEP) return false
+            if (metersPerStep > MAX_METERS_PER_STEP) return false
+
             val start = points.first()
             val maxDisplacement = points.maxOf { p ->
                 haversineMeters(start.lat, start.lng, p.lat, p.lng)
             }
-            return maxDisplacement >= MIN_DISPLACEMENT_M
+
+            // Standard full outdoor route walk
+            if (
+                points.size >= MIN_SAVE_POINTS &&
+                steps >= MIN_SAVE_STEPS &&
+                distanceMeters >= MIN_SAVE_DISTANCE_M &&
+                metersPerStep >= MIN_METERS_PER_STEP &&
+                maxDisplacement >= MIN_DISPLACEMENT_M
+            ) {
+                return true
+            }
+
+            // Compact open-sky outdoor workout (ghat stairs, hillside steps, small courtyard loops):
+            // requires crisp open-sky GPS accuracy, sustained effort (>= 250 steps), and > 22m span.
+            val accSamples = points.mapNotNull { it.accuracyM.takeIf { a -> a > 0f } }.sorted()
+            val medianAccuracy = if (accSamples.isEmpty()) 99f else accSamples[accSamples.size / 2]
+            return medianAccuracy <= OPEN_SKY_MAX_MEDIAN_ACCURACY_M &&
+                points.size >= COMPACT_SAVE_POINTS &&
+                steps >= COMPACT_SAVE_STEPS &&
+                distanceMeters >= COMPACT_SAVE_DISTANCE_M &&
+                metersPerStep >= COMPACT_MIN_METERS_PER_STEP &&
+                maxDisplacement >= COMPACT_DISPLACEMENT_M
         }
 
         internal fun haversineMeters(

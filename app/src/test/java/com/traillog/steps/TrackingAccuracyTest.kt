@@ -258,4 +258,41 @@ class TrackingAccuracyTest {
             )
         )
     }
+
+    @Test
+    fun outdoorGhatStairsWithClearGpsPassesCompactRule() {
+        // Walking back and forth across ~28m of outdoor ghat stairs with 340 vertical steps
+        // under crisp open-sky GPS (5-6m accuracy) should map cleanly.
+        val pts = listOf(
+            RoutePoint(25.30600, 83.01000, 1_000L, 5f),
+            RoutePoint(25.30612, 83.01012, 15_000L, 6f),
+            RoutePoint(25.30624, 83.01020, 30_000L, 5f),
+            RoutePoint(25.30610, 83.01009, 45_000L, 6f),
+            RoutePoint(25.30602, 83.01001, 60_000L, 5f)
+        )
+        assertTrue(
+            AutoWalkTracker.isGenuineOutdoorWalk(
+                points = pts,
+                steps = 340,
+                distanceMeters = 78.0
+            )
+        )
+    }
+
+    @Test
+    fun compactRoomUnder22mRemainsRejectedEvenWithGoodAccuracy() {
+        val pts = listOf(
+            RoutePoint(25.30600, 83.01000, 1_000L, 6f),
+            RoutePoint(25.30608, 83.01005, 10_000L, 6f),
+            RoutePoint(25.30601, 83.01002, 20_000L, 6f),
+            RoutePoint(25.30609, 83.01004, 30_000L, 6f)
+        )
+        assertFalse(
+            AutoWalkTracker.isGenuineOutdoorWalk(
+                points = pts,
+                steps = 320,
+                distanceMeters = 75.0
+            )
+        )
+    }
 }
