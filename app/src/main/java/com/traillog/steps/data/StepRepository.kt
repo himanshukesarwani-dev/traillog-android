@@ -55,6 +55,9 @@ class StepRepository private constructor(context: Context) {
     @Volatile
     private var inVehicleUntilMs: Long = 0L
 
+    @Volatile
+    private var lastVehicleConfirmedMs: Long = 0L
+
     init {
         refresh()
     }
@@ -69,10 +72,17 @@ class StepRepository private constructor(context: Context) {
 
     fun setInVehicle(inVehicle: Boolean, nowMs: Long = System.currentTimeMillis()) {
         inVehicleUntilMs = if (inVehicle) nowMs + VEHICLE_STALE_TIMEOUT_MS else 0L
+        if (inVehicle) {
+            lastVehicleConfirmedMs = maxOf(lastVehicleConfirmedMs, nowMs)
+        }
     }
 
     fun isInVehicle(nowMs: Long = System.currentTimeMillis()): Boolean {
         return inVehicleUntilMs > nowMs
+    }
+
+    fun wasInVehicleAfter(timestampMs: Long): Boolean {
+        return lastVehicleConfirmedMs > timestampMs
     }
 
     /**
@@ -171,9 +181,18 @@ class StepRepository private constructor(context: Context) {
         _liveWalk.value = snapshot
     }
 
+    fun findLatestWalkForDate(date: String): WalkSession? {
+        synchronized(lock) {
+            return _walks.value.firstOrNull { it.date == date }
+        }
+    }
+
     fun saveWalkSession(session: WalkSession) {
         synchronized(lock) {
-            db.insertWalkSession(session)
+            val updatedRows = if (session.id > 0L) db.updateWalkSession(session) else 0
+            if (updatedRows == 0) {
+                db.insertWalkSession(session)
+            }
             _walks.value = db.getAllWalkSessions()
         }
         TrailLogWidgetProvider.requestUpdate(appContext)

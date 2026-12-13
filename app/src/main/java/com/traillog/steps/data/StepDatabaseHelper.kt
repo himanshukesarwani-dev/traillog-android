@@ -161,7 +161,23 @@ class StepDatabaseHelper(context: Context) :
     }
 
     fun insertWalkSession(session: WalkSession): Long {
-        val values = ContentValues().apply {
+        val values = walkContentValues(session)
+        return writableDatabase.insert(TABLE_WALKS, null, values)
+    }
+
+    fun updateWalkSession(session: WalkSession): Int {
+        if (session.id <= 0L) return 0
+        val values = walkContentValues(session)
+        return writableDatabase.update(
+            TABLE_WALKS,
+            values,
+            "$COL_WALK_ID = ?",
+            arrayOf(session.id.toString())
+        )
+    }
+
+    private fun walkContentValues(session: WalkSession): ContentValues {
+        return ContentValues().apply {
             put(COL_DATE, session.date)
             put(COL_WALK_TITLE, session.title)
             put(COL_WALK_START, session.startTimeMs)
@@ -170,7 +186,6 @@ class StepDatabaseHelper(context: Context) :
             put(COL_WALK_DISTANCE, session.distanceMeters)
             put(COL_WALK_POINTS, encodePoints(session.points))
         }
-        return writableDatabase.insert(TABLE_WALKS, null, values)
     }
 
     fun getAllWalkSessions(): List<WalkSession> {

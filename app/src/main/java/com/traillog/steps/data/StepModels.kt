@@ -47,6 +47,7 @@ data class WalkSession(
 
 data class LiveWalkSnapshot(
     val isRecording: Boolean = false,
+    val resumingWalkId: Long = 0L,
     val startTimeMs: Long = 0L,
     val steps: Int = 0,
     val distanceMeters: Double = 0.0,

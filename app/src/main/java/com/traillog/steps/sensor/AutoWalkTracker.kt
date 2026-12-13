@@ -24,6 +24,7 @@ import java.time.ZoneId
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -41,6 +42,8 @@ class AutoWalkTracker(
     private var walkWakeLock: PowerManager.WakeLock? = null
     private val recentBursts = ArrayDeque<Pair<Long, Int>>()
     private var activeWalkDate: String = ""
+    private var activeSessionId: Long = 0L
+    private var activeWalkTitle: String = ""
     private var walkStartTimeMs: Long = 0L
     private var lastStepTimeMs: Long = 0L
     private var walkSteps: Int = 0
@@ -50,6 +53,8 @@ class AutoWalkTracker(
     private var isRecording = false
     private var locationActive = false
     private var highSpeedStrikes = 0
+    private var checkedParkResume = false
+    private var justResumedFromBreak = false
 
     private val idleChecker = object : Runnable {
         override fun run() {
@@ -157,8 +162,9 @@ class AutoWalkTracker(
         val endMs = lastStepTimeMs.coerceAtLeast(walkStartTimeMs)
         if (isGenuineOutdoorWalk(walkPoints, walkSteps, walkDistanceMeters)) {
             val session = WalkSession(
+                id = activeSessionId,
                 date = activeWalkDate,
-                title = buildWalkTitle(walkStartTimeMs),
+                title = activeWalkTitle.ifBlank { buildWalkTitle(walkStartTimeMs) },
                 startTimeMs = walkStartTimeMs,
                 endTimeMs = endMs,
                 steps = walkSteps,
@@ -170,6 +176,10 @@ class AutoWalkTracker(
 
         isRecording = false
         highSpeedStrikes = 0
+        activeSessionId = 0L
+        activeWalkTitle = ""
+        checkedParkResume = false
+        justResumedFromBreak = false
         walkSteps = 0
         stepsAtLastPoint = 0
         walkDistanceMeters = 0.0
@@ -186,6 +196,10 @@ class AutoWalkTracker(
     private fun startWalk(startMs: Long, initialSteps: Int, nowMs: Long) {
         isRecording = true
         highSpeedStrikes = 0
+        activeSessionId = 0L
+        activeWalkTitle = ""
+        checkedParkResume = false
+        justResumedFromBreak = false
         activeWalkDate = LocalDate.now().toString()
         walkStartTimeMs = startMs
         lastStepTimeMs = nowMs
@@ -261,13 +275,25 @@ class AutoWalkTracker(
             return
         }
 
+        if (!checkedParkResume && walkPoints.isEmpty()) {
+            checkedParkResume = true
+            tryResumeSameParkWalk(location.latitude, location.longitude)
+        }
+
         val prev = walkPoints.lastOrNull()
         if (prev != null) {
             if (ts <= prev.timestampMs) return
             val distM = haversineMeters(prev.lat, prev.lng, location.latitude, location.longitude)
             // Require distance above GPS uncertainty noise floor to prevent indoor zig-zag drift
             val minSpacing = max(MIN_POINT_SPACING_M, accuracy * NOISE_ACCURACY_FACTOR)
-            if (distM < minSpacing) return
+            if (distM < minSpacing) {
+                if (justResumedFromBreak) {
+                    justResumedFromBreak = false
+                    publishLiveState()
+                    onStateUpdated()
+                }
+                return
+            }
 
             val dtSec = ((ts - prev.timestampMs) / 1000.0).coerceAtLeast(1.0)
             val segmentSpeed = distM / dtSec
@@ -292,14 +318,18 @@ class AutoWalkTracker(
                 return
             }
 
-            // Cross-check segment distance against steps taken since last accepted point
             val stepsDelta = (walkSteps - stepsAtLastPoint).coerceAtLeast(0)
-            if (!isStepConsistentSegment(distM, stepsDelta)) {
-                return
+            if (justResumedFromBreak) {
+                justResumedFromBreak = false
+                walkDistanceMeters += min(distM, (stepsDelta * 0.85).coerceAtLeast(0.0))
+            } else {
+                // Cross-check segment distance against steps taken since last accepted point
+                if (!isStepConsistentSegment(distM, stepsDelta)) {
+                    return
+                }
+                walkDistanceMeters += distM
             }
-
             highSpeedStrikes = 0
-            walkDistanceMeters += distM
         }
 
         stepsAtLastPoint = walkSteps
@@ -362,10 +392,26 @@ class AutoWalkTracker(
         walkWakeLock = null
     }
 
+    private fun tryResumeSameParkWalk(lat: Double, lng: Double) {
+        val previous = repository.findLatestWalkForDate(activeWalkDate) ?: return
+        if (repository.wasInVehicleAfter(previous.endTimeMs)) return
+        if (!isSameParkContinuation(previous, activeWalkDate, walkStartTimeMs, lat, lng)) return
+
+        activeSessionId = previous.id
+        activeWalkTitle = previous.title
+        walkStartTimeMs = previous.startTimeMs
+        stepsAtLastPoint = previous.steps
+        walkSteps += previous.steps
+        walkDistanceMeters = previous.distanceMeters
+        walkPoints.addAll(previous.points)
+        justResumedFromBreak = true
+    }
+
     private fun publishLiveState() {
         repository.updateLiveWalk(
             LiveWalkSnapshot(
                 isRecording = isRecording,
+                resumingWalkId = activeSessionId,
                 startTimeMs = walkStartTimeMs,
                 steps = walkSteps,
                 distanceMeters = walkDistanceMeters,
@@ -430,7 +476,32 @@ class AutoWalkTracker(
         private const val MIN_DISPLACEMENT_M = 55.0
         private const val MIN_METERS_PER_STEP = 0.25
         private const val MAX_METERS_PER_STEP = 1.35
+        private const val MAX_PARK_BREAK_MS = 45 * 60_000L
+        private const val MAX_PARK_BOUNDARY_DIST_M = 200.0
+        private const val MAX_BREAK_RESUME_DRIFT_M = 350.0
         private const val WAKE_LOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L
+
+        internal fun isSameParkContinuation(
+            previous: WalkSession,
+            candidateDate: String,
+            candidateStartMs: Long,
+            candidateLat: Double,
+            candidateLng: Double
+        ): Boolean {
+            if (previous.date != candidateDate || previous.points.isEmpty()) return false
+            val gapMs = candidateStartMs - previous.endTimeMs
+            if (gapMs < -5_000L || gapMs > MAX_PARK_BREAK_MS) return false
+
+            val distFromLast = previous.points.last().let { last ->
+                haversineMeters(last.lat, last.lng, candidateLat, candidateLng)
+            }
+            if (distFromLast > MAX_BREAK_RESUME_DRIFT_M) return false
+
+            val minToRoute = previous.points.minOf { pt ->
+                haversineMeters(pt.lat, pt.lng, candidateLat, candidateLng)
+            }
+            return minToRoute <= MAX_PARK_BOUNDARY_DIST_M
+        }
 
         internal fun isStepConsistentSegment(distM: Double, stepsDelta: Int): Boolean {
             return distM <= (stepsDelta * 1.50) + 45.0

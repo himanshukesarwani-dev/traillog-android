@@ -4,6 +4,7 @@ import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.StepRepository
 import com.traillog.steps.data.SupabaseSyncClient
+import com.traillog.steps.data.WalkSession
 import com.traillog.steps.sensor.AutoWalkTracker
 import com.traillog.steps.sensor.HumanStepFilter
 import org.junit.Assert.assertEquals
@@ -204,5 +205,57 @@ class TrackingAccuracyTest {
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode(qrUrl))
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("traillog://join/k9p4mx"))
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("k9p4mx"))
+    }
+
+    @Test
+    fun fiveMinuteBreakInSameParkContinuesExistingWalk() {
+        val baseEnd = 1_797_100_000_000L
+        val parkWalk = WalkSession(
+            id = 42L,
+            date = "2026-12-13",
+            title = "Morning Walk",
+            startTimeMs = baseEnd - 25 * 60_000L,
+            endTimeMs = baseEnd,
+            steps = 2200,
+            distanceMeters = 1650.0,
+            points = listOf(
+                RoutePoint(12.9760, 77.5920, baseEnd - 20 * 60_000L, 5f),
+                RoutePoint(12.9772, 77.5935, baseEnd - 10 * 60_000L, 5f),
+                RoutePoint(12.9764, 77.5924, baseEnd, 5f)
+            )
+        )
+
+        // Resuming 5 minutes later ~45m away inside the same park -> continues same walk
+        assertTrue(
+            AutoWalkTracker.isSameParkContinuation(
+                previous = parkWalk,
+                candidateDate = "2026-12-13",
+                candidateStartMs = baseEnd + 5 * 60_000L,
+                candidateLat = 12.9767,
+                candidateLng = 77.5926
+            )
+        )
+
+        // Walking 600m away in another neighborhood 10 min later -> starts a new walk
+        assertFalse(
+            AutoWalkTracker.isSameParkContinuation(
+                previous = parkWalk,
+                candidateDate = "2026-12-13",
+                candidateStartMs = baseEnd + 10 * 60_000L,
+                candidateLat = 12.9825,
+                candidateLng = 77.5980
+            )
+        )
+
+        // Returning to the same park 2 hours later -> starts a new walk
+        assertFalse(
+            AutoWalkTracker.isSameParkContinuation(
+                previous = parkWalk,
+                candidateDate = "2026-12-13",
+                candidateStartMs = baseEnd + 2 * 60 * 60_000L,
+                candidateLat = 12.9765,
+                candidateLng = 77.5925
+            )
+        )
     }
 }

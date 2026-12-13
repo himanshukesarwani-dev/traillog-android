@@ -57,7 +57,11 @@ fun TodayScreen(
     val rawProgress = if (dailyGoal > 0) (todaySteps.toFloat() / dailyGoal).coerceIn(0f, 1f) else 0f
     val displayProgress = if (todaySteps > 0) rawProgress.coerceAtLeast(0.035f) else 0f
     val goalMet = todaySteps >= dailyGoal
-    val mappedMetersToday = todayWalks.sumOf { it.distanceMeters }
+    val mappedMetersToday = todayWalks
+        .filter { !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
+        .sumOf { it.distanceMeters } +
+        if (liveWalk.isRecording && liveWalk.resumingWalkId > 0L) liveWalk.distanceMeters else 0.0
+    val visibleTodayWalks = todayWalks.filter { !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
     val displayKm = if (mappedMetersToday > 0.0) mappedMetersToday / 1000.0 else (todaySteps * 0.74) / 1000.0
     val walkMinutes = todayWalks.sumOf { max(1, (it.durationMs / 60_000L).toInt()) }
 
@@ -221,7 +225,7 @@ fun TodayScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        if (todayWalks.isEmpty() && !liveWalk.isRecording) {
+        if (visibleTodayWalks.isEmpty() && !liveWalk.isRecording) {
             Text(
                 text = "Take your phone for an outdoor walk — routes are mapped automatically.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -229,7 +233,7 @@ fun TodayScreen(
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                todayWalks.forEach { walk ->
+                visibleTodayWalks.forEach { walk ->
                     WalkSessionItem(
                         walk = walk,
                         onClick = { onOpenWalk(walk) }
