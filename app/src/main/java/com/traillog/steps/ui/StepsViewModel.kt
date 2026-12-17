@@ -390,7 +390,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         val activeDays = activeEntries.size
         val dailyAvg = if (activeDays > 0) totalSteps / activeDays else 0
         val goalMetDays = entriesList.count { it.steps >= goal }
-        val streak = currentStreak(entriesList, goal)
+        val streakStats = computeWalkStreakStats(entriesList, walksList)
 
         val walksByDate = walksList.groupBy { it.date }
         val totalKm = entriesList.sumOf { entry ->
@@ -425,7 +425,10 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             dailyAverage = dailyAvg,
             activeDays = activeDays,
             goalMetDays = goalMetDays,
-            currentStreak = streak,
+            currentStreak = streakStats.currentStreak,
+            bestStreak = streakStats.bestStreak,
+            todayStreakActive = streakStats.todayActive,
+            lastSevenStreakDays = streakStats.lastSevenActive,
             bestDaySteps = best?.steps ?: 0,
             bestDayLabel = bestLabel,
             totalRoutesMapped = walksList.size,
@@ -496,6 +499,79 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        internal const val MIN_STREAK_STEPS = 1_000
+
+        internal data class StreakStats(
+            val currentStreak: Int,
+            val bestStreak: Int,
+            val todayActive: Boolean,
+            val lastSevenActive: List<Boolean>
+        )
+
+        /**
+         * Builds daily walking streaks whenever the user logs any mapped walk or walks at least
+         * 1,000 steps (~0.74 km), rather than requiring hitting the full daily target every day.
+         */
+        internal fun computeWalkStreakStats(
+            entriesList: List<DailyStepEntry>,
+            walksList: List<WalkSession>,
+            today: LocalDate = LocalDate.now()
+        ): StreakStats {
+            val stepsByDate = entriesList.associate { it.date to it.steps }
+            val walkDates = walksList.map { it.date }.toSet()
+
+            fun qualifies(date: LocalDate): Boolean {
+                if (date.isAfter(today)) return false
+                val key = date.toString()
+                return (stepsByDate[key] ?: 0) >= MIN_STREAK_STEPS || walkDates.contains(key)
+            }
+
+            val todayQualified = qualifies(today)
+            var cursor = if (todayQualified) today else today.minusDays(1)
+            var currentStreak = 0
+            while (qualifies(cursor)) {
+                currentStreak++
+                cursor = cursor.minusDays(1)
+            }
+
+            val qualifiedDates = buildSet {
+                entriesList.forEach { e ->
+                    if (e.steps >= MIN_STREAK_STEPS) {
+                        runCatching { LocalDate.parse(e.date) }.getOrNull()
+                            ?.takeIf { !it.isAfter(today) }
+                            ?.let(::add)
+                    }
+                }
+                walksList.forEach { w ->
+                    runCatching { LocalDate.parse(w.date) }.getOrNull()
+                        ?.takeIf { !it.isAfter(today) }
+                        ?.let(::add)
+                }
+            }.sorted()
+
+            var bestStreak = currentStreak
+            var runLen = 0
+            var prevDate: LocalDate? = null
+            for (d in qualifiedDates) {
+                runLen = if (prevDate != null && d == prevDate.plusDays(1)) {
+                    runLen + 1
+                } else {
+                    1
+                }
+                if (runLen > bestStreak) bestStreak = runLen
+                prevDate = d
+            }
+
+            val lastSeven = (6L downTo 0L).map { offset -> qualifies(today.minusDays(offset)) }
+
+            return StreakStats(
+                currentStreak = currentStreak,
+                bestStreak = bestStreak,
+                todayActive = todayQualified,
+                lastSevenActive = lastSeven
+            )
+        }
+
         internal fun buildRollingSevenDaySummaries(
             entriesList: List<DailyStepEntry>,
             walksList: List<WalkSession>,

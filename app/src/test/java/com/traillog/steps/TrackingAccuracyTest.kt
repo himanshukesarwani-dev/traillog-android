@@ -408,4 +408,51 @@ class TrackingAccuracyTest {
         assertEquals(LocalDate.of(2026, 12, 10), prior.weekEnd)
         assertEquals(4_000, prior.totalSteps)
     }
+
+    @Test
+    fun walkingBuildsStreakWithoutRequiringFullDailyGoal() {
+        val today = LocalDate.of(2026, 12, 17)
+        val entries = listOf(
+            // Earlier 4-day streak (Dec 10..13) broken on Dec 14
+            DailyStepEntry("2026-12-10", 2500, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-11", 1800, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-12", 4200, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-13", 1500, "", WalkTag.NONE, ""),
+            // Current 3-day streak ending today (Dec 15..17): Dec 15 via steps (<8k goal), Dec 16 via mapped walk
+            DailyStepEntry("2026-12-15", 2200, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-16", 650, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-17", 1400, "", WalkTag.NONE, "")
+        )
+        val walks = listOf(
+            WalkSession(
+                id = 1L,
+                date = "2026-12-16",
+                title = "Evening Walk",
+                startTimeMs = 1_797_400_000_000L,
+                endTimeMs = 1_797_401_000_000L,
+                steps = 520,
+                distanceMeters = 410.0,
+                points = emptyList()
+            )
+        )
+        val stats = StepsViewModel.computeWalkStreakStats(entries, walks, today)
+        assertEquals(3, stats.currentStreak)
+        assertEquals(4, stats.bestStreak)
+        assertTrue(stats.todayActive)
+        assertEquals(listOf(true, true, true, false, true, true, true), stats.lastSevenActive)
+    }
+
+    @Test
+    fun pendingWalkTodayPreservesYesterdayStreak() {
+        val today = LocalDate.of(2026, 12, 17)
+        val entries = listOf(
+            DailyStepEntry("2026-12-15", 3100, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-16", 1900, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-17", 120, "", WalkTag.NONE, "")
+        )
+        val stats = StepsViewModel.computeWalkStreakStats(entries, emptyList(), today)
+        assertEquals(2, stats.currentStreak)
+        assertEquals(2, stats.bestStreak)
+        assertFalse(stats.todayActive)
+    }
 }
