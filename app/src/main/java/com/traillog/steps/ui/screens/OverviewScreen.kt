@@ -74,7 +74,6 @@ fun OverviewScreen(
     val walksByDate = remember(walks) { walks.groupBy { it.date } }
     val nf = NumberFormat.getIntegerInstance()
     val monthTitleFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
-    val selectedFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
     val firstOfMonth = viewedMonth.atDay(1)
     val startPad = firstOfMonth.dayOfWeek.value - 1
@@ -257,11 +256,7 @@ fun OverviewScreen(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            val selectedLabel = when (selectedDate) {
-                today -> "Today · ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))}"
-                today.minusDays(1) -> "Yesterday · ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))}"
-                else -> selectedDate.format(selectedFmt)
-            }
+            val selectedLabel = formatCalendarSelectedDateLabel(selectedDate, today)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -443,4 +438,15 @@ internal fun formatCompactCalendarSteps(steps: Int): String {
     if (steps < 1_000) return steps.toString()
     val tenths = (steps + 50) / 100
     return "${tenths / 10}.${tenths % 10}k"
+}
+
+internal fun formatCalendarSelectedDateLabel(
+    selectedDate: LocalDate,
+    today: LocalDate = LocalDate.now()
+): String {
+    return if (selectedDate == today) {
+        "Today · ${selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))}"
+    } else {
+        selectedDate.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
+    }
 }

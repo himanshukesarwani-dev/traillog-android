@@ -657,4 +657,21 @@ class TrackingAccuracyTest {
         assertEquals("8k", com.traillog.steps.ui.screens.formatAxisStepLabel(8_000))
         assertEquals("7.5k", com.traillog.steps.ui.screens.formatAxisStepLabel(7_500))
     }
+
+    @Test
+    fun calendarSelectedDateLabelKeepsTodayOnlyAndFormatsAllOtherDatesCleanly() {
+        val today = LocalDate.of(2026, 12, 17)
+        assertEquals(
+            "Today · Dec 17",
+            com.traillog.steps.ui.screens.formatCalendarSelectedDateLabel(today, today)
+        )
+        assertEquals(
+            "Dec 16, 2026",
+            com.traillog.steps.ui.screens.formatCalendarSelectedDateLabel(today.minusDays(1), today)
+        )
+        assertEquals(
+            "Dec 15, 2026",
+            com.traillog.steps.ui.screens.formatCalendarSelectedDateLabel(today.minusDays(2), today)
+        )
+    }
 }
