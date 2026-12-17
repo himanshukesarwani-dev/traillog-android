@@ -180,18 +180,9 @@ fun CompeteScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${cloudConfig.athleteName.ifBlank { "Athlete" }} · Edit",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TrailPalette.InkSecondary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenCloudSetup)
-                    .padding(vertical = 4.dp, horizontal = 2.dp)
-            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
