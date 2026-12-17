@@ -5,27 +5,16 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Left companion stride path -->
+    <!-- Minimal monoline W route -->
     <path
-        android:pathData="M29,48 L36,68 C37.2,71 41.2,71 42.4,68 L49,47 C50.2,44 54.2,44 55.4,47 L62,68 C63.2,71 67.2,71 68.4,68 L74,50"
+        android:pathData="M31.5,41.5 L39.5,64.5 C40.6,67.5 44.6,67.5 45.7,64.5 L52.0,43.0 C53.1,40.0 56.9,40.0 58.0,43.0 L64.3,64.5 C65.4,67.5 69.4,67.5 70.5,64.5 L75.8,47.0"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.6" />
+        android:strokeWidth="4.4" />
 
-    <!-- Right companion stride dot & trailing step arc -->
-    <path
-        android:pathData="M67,69 C70,71 73,69.5 74.5,66 L79,50"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.6" />
-
-    <!-- Left & right companion head dots -->
+    <!-- Right-tip checkpoint dot -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M28.5,35.5 A4.5,4.5 0 1,1 28.49,35.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M78.5,35.5 A4.5,4.5 0 1,1 78.49,35.5 Z" />
+        android:pathData="M77.2,37.8 A3.4,3.4 0 1,1 77.19,37.8 Z" />
 </vector>
