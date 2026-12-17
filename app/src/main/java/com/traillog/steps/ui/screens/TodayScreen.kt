@@ -90,8 +90,6 @@ fun TodayScreen(
         0
     }
     val walkMinutes = visibleTodayWalks.sumOf { max(1, (it.durationMs / 60_000L).toInt()) } + liveActiveMin
-    val estimatedMoveMin = max(walkMinutes, (todaySteps / 105f).toInt())
-    val moveProgress = (estimatedMoveMin / 45f).coerceIn(0f, 1f)
 
     Column(
         modifier = modifier
@@ -147,18 +145,17 @@ fun TodayScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Google Fit Hero: Concentric Dual Progress Rings
+        // Google Fit Single Step Goal Ring
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            FitConcentricGoalGauge(
+            FitStepGoalRing(
                 steps = todaySteps,
                 dailyGoal = dailyGoal,
                 stepProgress = if (todaySteps > 0) stepProgress.coerceAtLeast(0.03f) else 0f,
-                moveProgress = if (estimatedMoveMin > 0) moveProgress.coerceAtLeast(0.04f) else 0f,
                 goalMet = goalMet,
                 formattedSteps = nf.format(todaySteps),
                 formattedGoal = nf.format(dailyGoal)
@@ -197,7 +194,7 @@ fun TodayScreen(
                     value = "$walkMinutes",
                     unit = "min",
                     label = "Walk time",
-                    accentColor = TrailPalette.FitEmerald,
+                    accentColor = TrailPalette.InkPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -372,146 +369,88 @@ fun TodayScreen(
 }
 
 @Composable
-private fun FitConcentricGoalGauge(
+private fun FitStepGoalRing(
     steps: Int,
     dailyGoal: Int,
     stepProgress: Float,
-    moveProgress: Float,
     goalMet: Boolean,
     formattedSteps: String,
     formattedGoal: String
 ) {
-    val outerColor = TrailPalette.FitEmerald
-    val innerColor = TrailPalette.FitBlue
+    val ringColor = if (goalMet) TrailPalette.FitEmerald else TrailPalette.FitBlue
     val animatedStepSweep by animateFloatAsState(
         targetValue = stepProgress * 360f,
         animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "outerRingSweep"
-    )
-    val animatedMoveSweep by animateFloatAsState(
-        targetValue = moveProgress * 360f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "innerRingSweep"
+        label = "stepRingSweep"
     )
     val pct = if (dailyGoal > 0) ((steps.toFloat() / dailyGoal) * 100f).toInt() else 0
 
     Box(
-        modifier = Modifier.size(238.dp),
+        modifier = Modifier.size(220.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val outerStroke = 13.dp.toPx()
-            val innerStroke = 11.dp.toPx()
-            val ringGap = 7.dp.toPx()
-
-            val outerInset = outerStroke / 2f + 4.dp.toPx()
-            val outerDiameter = size.minDimension - outerInset * 2f
+            val ringStroke = 14.dp.toPx()
+            val inset = ringStroke / 2f + 4.dp.toPx()
+            val diameter = size.minDimension - inset * 2f
             drawArc(
-                color = outerColor.copy(alpha = 0.16f),
+                color = ringColor.copy(alpha = 0.16f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
-                topLeft = Offset(outerInset, outerInset),
-                size = Size(outerDiameter, outerDiameter),
-                style = Stroke(width = outerStroke, cap = StrokeCap.Round)
+                topLeft = Offset(inset, inset),
+                size = Size(diameter, diameter),
+                style = Stroke(width = ringStroke, cap = StrokeCap.Round)
             )
             if (animatedStepSweep > 0f) {
                 drawArc(
-                    color = outerColor,
+                    color = ringColor,
                     startAngle = -90f,
                     sweepAngle = animatedStepSweep,
                     useCenter = false,
-                    topLeft = Offset(outerInset, outerInset),
-                    size = Size(outerDiameter, outerDiameter),
-                    style = Stroke(width = outerStroke, cap = StrokeCap.Round)
-                )
-            }
-
-            val innerInset = outerInset + outerStroke / 2f + ringGap + innerStroke / 2f
-            val innerDiameter = size.minDimension - innerInset * 2f
-            drawArc(
-                color = innerColor.copy(alpha = 0.16f),
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(innerInset, innerInset),
-                size = Size(innerDiameter, innerDiameter),
-                style = Stroke(width = innerStroke, cap = StrokeCap.Round)
-            )
-            if (animatedMoveSweep > 0f) {
-                drawArc(
-                    color = innerColor,
-                    startAngle = -90f,
-                    sweepAngle = animatedMoveSweep,
-                    useCenter = false,
-                    topLeft = Offset(innerInset, innerInset),
-                    size = Size(innerDiameter, innerDiameter),
-                    style = Stroke(width = innerStroke, cap = StrokeCap.Round)
+                    topLeft = Offset(inset, inset),
+                    size = Size(diameter, diameter),
+                    style = Stroke(width = ringStroke, cap = StrokeCap.Round)
                 )
             }
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 36.dp)
+            modifier = Modifier.padding(horizontal = 28.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(outerColor)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Goal",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TrailPalette.InkSecondary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(innerColor)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Move",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TrailPalette.InkSecondary
-                    )
-                }
-            }
+            Text(
+                text = "STEPS TODAY",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 0.9.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = TrailPalette.InkSecondary
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = formattedSteps,
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = if (formattedSteps.length >= 6) 34.sp else 40.sp,
+                    fontSize = if (formattedSteps.length >= 6) 36.sp else 44.sp,
                     fontFeatureSettings = "tnum"
                 ),
                 color = TrailPalette.InkPrimary,
                 maxLines = 1
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             if (goalMet) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.CheckCircle,
                         contentDescription = null,
-                        tint = outerColor,
-                        modifier = Modifier.size(14.dp)
+                        tint = ringColor,
+                        modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Goal met",
+                        text = "Goal met · $formattedGoal",
                         style = MaterialTheme.typography.labelMedium,
-                        color = outerColor,
+                        color = ringColor,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
