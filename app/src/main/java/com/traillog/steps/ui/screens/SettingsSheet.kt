@@ -71,7 +71,8 @@ fun SettingsSheet(
     onOpenGoalEditor: () -> Unit,
     onOpenCloudSetup: () -> Unit,
     onExportJson: () -> Unit,
-    onImportJson: () -> Unit
+    onImportJson: () -> Unit,
+    onOpenBackgroundSetup: () -> Unit
 ) {
     val nf = NumberFormat.getIntegerInstance()
 
@@ -183,6 +184,17 @@ fun SettingsSheet(
                 onClick = {
                     onDismiss()
                     onImportJson()
+                }
+            )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            SettingsRow(
+                label = "Background Keep-Alive",
+                value = "Allow Autostart",
+                valueColor = TrailPalette.Vermilion,
+                onClick = {
+                    onDismiss()
+                    onOpenBackgroundSetup()
                 }
             )
         }

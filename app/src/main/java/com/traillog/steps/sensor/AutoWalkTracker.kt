@@ -5,10 +5,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -36,6 +40,8 @@ class AutoWalkTracker(
 ) {
     private val appContext = context.applicationContext
     private val fusedClient = LocationServices.getFusedLocationProviderClient(appContext)
+    private val locationManager =
+        appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val powerManager =
         appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val handler = Handler(Looper.getMainLooper())
@@ -54,6 +60,7 @@ class AutoWalkTracker(
     private val activeWalkBreaks = mutableListOf<WalkBreak>()
     private var isRecording = false
     private var locationActive = false
+    private var usingFrameworkLocation = false
     private var highSpeedStrikes = 0
     private var checkedParkResume = false
     private var justResumedFromBreak = false
@@ -76,6 +83,12 @@ class AutoWalkTracker(
             for (loc in result.locations) {
                 handleLocation(loc)
             }
+        }
+    }
+
+    private val frameworkLocationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            handleLocation(location)
         }
     }
 
@@ -224,6 +237,15 @@ class AutoWalkTracker(
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
         if (locationActive || !hasLocationPermission()) return
+        val gmsReady = runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+
+        if (!gmsReady) {
+            startFrameworkLocationUpdates()
+            return
+        }
+
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, GPS_INTERVAL_MS)
             .setMinUpdateIntervalMillis(GPS_MIN_INTERVAL_MS)
             .setMinUpdateDistanceMeters(GPS_MIN_DISTANCE_M)
@@ -232,16 +254,56 @@ class AutoWalkTracker(
 
         runCatching {
             fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    if (isRecording) {
+                        locationActive = false
+                        startFrameworkLocationUpdates()
+                    }
+                }
             locationActive = true
+            usingFrameworkLocation = false
+        }.onFailure {
+            startFrameworkLocationUpdates()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startFrameworkLocationUpdates() {
+        if (usingFrameworkLocation || !hasLocationPermission()) return
+        var anyBound = false
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+            runCatching {
+                if (locationManager.isProviderEnabled(provider)) {
+                    locationManager.requestLocationUpdates(
+                        provider,
+                        GPS_INTERVAL_MS,
+                        GPS_MIN_DISTANCE_M,
+                        frameworkLocationListener,
+                        Looper.getMainLooper()
+                    )
+                    anyBound = true
+                }
+            }
+        }
+        if (anyBound) {
+            locationActive = true
+            usingFrameworkLocation = true
         }
     }
 
     private fun stopLocationUpdates() {
         if (!locationActive) return
-        runCatching {
-            fusedClient.removeLocationUpdates(locationCallback)
+        if (usingFrameworkLocation) {
+            runCatching {
+                locationManager.removeUpdates(frameworkLocationListener)
+            }
+        } else {
+            runCatching {
+                fusedClient.removeLocationUpdates(locationCallback)
+            }
         }
         locationActive = false
+        usingFrameworkLocation = false
     }
 
     private fun handleLocation(location: Location) {

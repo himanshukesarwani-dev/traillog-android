@@ -172,3 +172,62 @@ class HumanStepFilter {
         private const val MAX_INTERVAL_CV = 0.45
     }
 }
+
+/**
+ * Software fallback step detector using `Sensor.TYPE_ACCELEROMETER` for phones that lack
+ * hardware `TYPE_STEP_COUNTER` / `TYPE_STEP_DETECTOR` chips. Routes peaks through [HumanStepFilter]
+ * so shakes and vehicle chatter stay ignored.
+ */
+class AccelerometerStepDetector(
+    private val stepFilter: HumanStepFilter = HumanStepFilter()
+) {
+    private var avgMag = 0f
+    private var initialized = false
+    private var peakArmed = false
+    private var lastStepMs = 0L
+
+    fun onAccelerometerSample(
+        ax: Float,
+        ay: Float,
+        az: Float,
+        sensorTimestampMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val mag = sqrt((ax * ax + ay * ay + az * az).toDouble()).toFloat()
+        if (!initialized) {
+            avgMag = mag
+            initialized = true
+            return 0
+        }
+        avgMag = 0.90f * avgMag + 0.10f * mag
+        val net = mag - avgMag
+
+        if (!peakArmed && net >= PEAK_HIGH_MPS2) {
+            peakArmed = true
+            return 0
+        }
+
+        if (peakArmed && net <= PEAK_LOW_MPS2) {
+            peakArmed = false
+            if (lastStepMs == 0L || sensorTimestampMs - lastStepMs >= MIN_PEAK_GAP_MS) {
+                lastStepMs = sensorTimestampMs
+                stepFilter.onDetectorStep(sensorTimestampMs, nowMs)
+                return stepFilter.filterCounterDelta(1, nowMs, hasStepDetector = true)
+            }
+        }
+        return 0
+    }
+
+    fun reset() {
+        initialized = false
+        peakArmed = false
+        lastStepMs = 0L
+        stepFilter.resetAll()
+    }
+
+    companion object {
+        private const val PEAK_HIGH_MPS2 = 1.65f
+        private const val PEAK_LOW_MPS2 = 0.45f
+        private const val MIN_PEAK_GAP_MS = 280L
+    }
+}

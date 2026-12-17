@@ -9,6 +9,7 @@ import com.traillog.steps.data.StepRepository
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.data.WalkTag
+import com.traillog.steps.sensor.AccelerometerStepDetector
 import com.traillog.steps.sensor.AutoWalkTracker
 import com.traillog.steps.sensor.HumanStepFilter
 import com.traillog.steps.ui.StepsViewModel
@@ -611,5 +612,36 @@ class TrackingAccuracyTest {
         assertEquals("#16A34A", com.traillog.steps.ui.components.routeStartDotHex(isDark = false))
         assertEquals("#EF4444", com.traillog.steps.ui.components.routeEndDotHex(isDark = true))
         assertEquals("#DC2626", com.traillog.steps.ui.components.routeEndDotHex(isDark = false))
+    }
+
+    @Test
+    fun accelerometerFallbackCountsRhythmicWalkingAndIgnoresIdleOrSingleBump() {
+        val detector = AccelerometerStepDetector()
+        var ts = 10_000L
+        var now = 1_797_600_000_000L
+
+        // Prime gravity baseline at ~9.81 m/s^2
+        repeat(15) {
+            ts += 50L
+            now += 50L
+            assertEquals(0, detector.onAccelerometerSample(0f, 9.81f, 0f, ts, now))
+        }
+
+        // Single isolated bump followed by a pause never commits steps
+        ts += 100L; now += 100L
+        detector.onAccelerometerSample(0f, 15.0f, 0f, ts, now)
+        ts += 100L; now += 100L
+        assertEquals(0, detector.onAccelerometerSample(0f, 9.81f, 0f, ts, now))
+        ts += 10_000L; now += 10_000L
+
+        // Sustained 2 Hz rhythmic stride waveform (~500ms step interval, 12 steps)
+        var counted = 0
+        for (step in 1..12) {
+            ts += 350L; now += 350L
+            counted += detector.onAccelerometerSample(0f, 14.5f, 0f, ts, now)
+            ts += 150L; now += 150L
+            counted += detector.onAccelerometerSample(0f, 9.5f, 0f, ts, now)
+        }
+        assertEquals(12, counted)
     }
 }

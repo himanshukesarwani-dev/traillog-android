@@ -2,6 +2,8 @@ package com.traillog.steps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -323,33 +325,40 @@ private fun TrailLogRoot(
     }
 
     val launchQrScanner: () -> Unit = {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .enableAutoZoom()
-            .build()
-        GmsBarcodeScanning.getClient(context, options)
-            .startScan()
-            .addOnSuccessListener { barcode ->
-                val raw = barcode.rawValue.orEmpty()
-                if (raw.isNotBlank()) {
-                    showJoinGroupSheet = false
-                    viewModel.joinGroup(
-                        codeOrLink = raw,
-                        onSuccess = { joined ->
-                            scope.launch { snackbarHostState.showSnackbar("Joined ${joined.name}") }
-                        },
-                        onError = { msg ->
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                        }
-                    )
+        runCatching {
+            val options = GmsBarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .enableAutoZoom()
+                .build()
+            GmsBarcodeScanning.getClient(context, options)
+                .startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue.orEmpty()
+                    if (raw.isNotBlank()) {
+                        showJoinGroupSheet = false
+                        viewModel.joinGroup(
+                            codeOrLink = raw,
+                            onSuccess = { joined ->
+                                scope.launch { snackbarHostState.showSnackbar("Joined ${joined.name}") }
+                            },
+                            onError = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                    }
                 }
-            }
-            .addOnFailureListener {
-                scope.launch {
-                    snackbarHostState.showSnackbar("QR scanner unavailable. Paste the room code.")
+                .addOnFailureListener {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("QR scanner unavailable. Paste the room code.")
+                    }
+                    showJoinGroupSheet = true
                 }
-                showJoinGroupSheet = true
+        }.onFailure {
+            scope.launch {
+                snackbarHostState.showSnackbar("QR scanner unavailable on this phone. Paste the room code.")
             }
+            showJoinGroupSheet = true
+        }
     }
 
     val todayDate = LocalDate.now()
@@ -718,7 +727,8 @@ private fun TrailLogRoot(
             onOpenGoalEditor = { showGoalSheet = true },
             onOpenCloudSetup = { showCloudSetupSheet = true },
             onExportJson = { jsonExportLauncher.launch("walk-karo-doston-backup-$todayKey.json") },
-            onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) }
+            onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) },
+            onOpenBackgroundSetup = { openOemBackgroundSettings(context) }
         )
     }
 
@@ -803,5 +813,28 @@ private fun TrailLogRoot(
                 }
             }
         )
+    }
+}
+
+private fun openOemBackgroundSettings(context: Context) {
+    val candidates = listOf(
+        Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+        Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+        Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
+        Intent().setComponent(ComponentName("com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity")),
+        Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+        Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
+        Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
+        Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+    )
+    for (candidate in candidates) {
+        if (runCatching { context.startActivity(candidate) }.isSuccess) {
+            return
+        }
     }
 }

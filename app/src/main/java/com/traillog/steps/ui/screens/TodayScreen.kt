@@ -84,6 +84,23 @@ fun TodayScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
+        if (trackingStatus == TrackingStatus.SENSOR_UNAVAILABLE) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(TrailPalette.StoneSurface)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "Step and motion sensors are unavailable on this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         val setupAction: Pair<String, () -> Unit>? = when {
             trackingStatus == TrackingStatus.PERMISSION_REQUIRED ->
                 "Enable Step & Location Tracking" to onRequestCorePermissions

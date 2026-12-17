@@ -25,50 +25,54 @@ class StepSnapshotWorker(
         val repository = StepRepository.getInstance(applicationContext)
         if (!repository.trackingEnabled.value) return Result.success()
 
+        StepCounterService.tryReviveFromBackground(applicationContext)
+
         val sensorManager =
             applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-            ?: return Result.success()
+        if (stepSensor != null) {
+            val reading = withTimeoutOrNull(4_000L) {
+                suspendCancellableCoroutine<Float?> { cont ->
+                    val listener = object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent?) {
+                            val value = event?.values?.firstOrNull()
+                            sensorManager.unregisterListener(this)
+                            if (cont.isActive) cont.resume(value)
+                        }
 
-        val reading = withTimeoutOrNull(4_000L) {
-            suspendCancellableCoroutine<Float?> { cont ->
-                val listener = object : SensorEventListener {
-                    override fun onSensorChanged(event: SensorEvent?) {
-                        val value = event?.values?.firstOrNull()
-                        sensorManager.unregisterListener(this)
-                        if (cont.isActive) cont.resume(value)
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
                     }
-
-                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-                }
-                val registered = sensorManager.registerListener(
-                    listener,
-                    stepSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL,
-                    0
-                )
-                if (registered) {
-                    runCatching { sensorManager.flush(listener) }
-                } else if (cont.isActive) {
-                    cont.resume(null)
-                }
-                cont.invokeOnCancellation {
-                    sensorManager.unregisterListener(listener)
+                    val registered = sensorManager.registerListener(
+                        listener,
+                        stepSensor,
+                        SensorManager.SENSOR_DELAY_NORMAL,
+                        0
+                    )
+                    if (registered) {
+                        runCatching { sensorManager.flush(listener) }
+                    } else if (cont.isActive) {
+                        cont.resume(null)
+                    }
+                    cont.invokeOnCancellation {
+                        sensorManager.unregisterListener(listener)
+                    }
                 }
             }
-        }
 
-        if (reading != null) {
-            repository.recordHardwareSensorReading(reading)
+            if (reading != null) {
+                repository.recordHardwareSensorReading(reading)
+            }
         }
         val cloudConfig = repository.cloudConfig.value
         if (cloudConfig.isConfigured) {
-            com.traillog.steps.data.SupabaseSyncClient().syncDailyTotals(
-                config = cloudConfig,
-                entries = repository.entries.value,
-                walks = repository.walks.value,
-                liveWalk = repository.liveWalk.value
-            )
+            runCatching {
+                com.traillog.steps.data.SupabaseSyncClient().syncDailyTotals(
+                    config = cloudConfig,
+                    entries = repository.entries.value,
+                    walks = repository.walks.value,
+                    liveWalk = repository.liveWalk.value
+                )
+            }
         }
         return Result.success()
     }

@@ -643,7 +643,10 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     private fun resolveTrackingStatus(): TrackingStatus {
         val ctx = getApplication<Application>()
         val sensorManager = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        if (sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) == null) {
+        val hasMotionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
+            sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null ||
+            sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+        if (!hasMotionSensor) {
             return TrackingStatus.SENSOR_UNAVAILABLE
         }
         if (!repository.trackingEnabled.value) {

@@ -17,11 +17,14 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
 import android.hardware.TriggerEventListener
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityTransition
 import com.google.android.gms.location.ActivityTransitionRequest
@@ -39,12 +42,16 @@ class StepCounterService : Service(), SensorEventListener {
 
     private lateinit var sensorManager: SensorManager
     private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private lateinit var locationManager: LocationManager
     private lateinit var repository: StepRepository
     private lateinit var walkTracker: AutoWalkTracker
     private val stepFilter = HumanStepFilter()
+    private val accelerometerFallback = AccelerometerStepDetector(stepFilter)
     private var stepCounterSensor: Sensor? = null
     private var stepDetectorSensor: Sensor? = null
+    private var accelerometerSensor: Sensor? = null
     private var significantMotionSensor: Sensor? = null
+    private var isForegroundActive = false
     private var transitionsRegistered = false
     private var activityUpdatesActive = false
     private var sensorsRegistered = false
@@ -69,8 +76,12 @@ class StepCounterService : Service(), SensorEventListener {
         repository = StepRepository.getInstance(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         stepCounterSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+        if (stepCounterSensor == null && stepDetectorSensor == null) {
+            accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        }
         significantMotionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
         walkTracker = AutoWalkTracker(
             context = this,
@@ -89,18 +100,29 @@ class StepCounterService : Service(), SensorEventListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) ?: false
+        val startedViaForeground = intent?.getBooleanExtra(EXTRA_FOREGROUND_DISPATCH, true) ?: true
+        if (startedViaForeground || !isForegroundActive) {
+            if (!startForegroundCompat(buildNotification(currentTodaySteps()), fromUi)) {
+                return START_NOT_STICKY
+            }
+        }
+
         when (intent?.action) {
             ACTION_STOP -> {
                 stopActivityUpdates()
                 unregisterActivityTransitions()
                 stepFilter.resetAll()
+                accelerometerFallback.reset()
                 walkTracker.stop()
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+                isForegroundActive = false
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_WALK_ENTER -> {
-                val fromUi = intent.getBooleanExtra(EXTRA_FROM_UI, false)
-                startForegroundCompat(buildNotification(currentTodaySteps()), fromUi)
+                registerStepSensors()
                 startActivityUpdates()
                 flushHardwareStepCounter()
                 walkTracker.onActivityTransitionWalkStarted()
@@ -120,6 +142,7 @@ class StepCounterService : Service(), SensorEventListener {
                 repository.setInVehicle(inVehicle)
                 if (inVehicle) {
                     stepFilter.resetAll()
+                    accelerometerFallback.reset()
                     walkTracker.finishWalkIfActive()
                     startActivityUpdates()
                 } else if (!walkTracker.isWalkActive()) {
@@ -129,8 +152,6 @@ class StepCounterService : Service(), SensorEventListener {
                 return START_STICKY
             }
             ACTION_FLUSH -> {
-                val fromUi = intent.getBooleanExtra(EXTRA_FROM_UI, false)
-                startForegroundCompat(buildNotification(currentTodaySteps()), fromUi)
                 registerStepSensors()
                 flushHardwareStepCounter()
                 return START_STICKY
@@ -141,17 +162,12 @@ class StepCounterService : Service(), SensorEventListener {
                 return START_STICKY
             }
             ACTION_FORCE_START -> {
-                val fromUi = intent.getBooleanExtra(EXTRA_FROM_UI, false)
-                startForegroundCompat(buildNotification(currentTodaySteps()), fromUi)
+                registerStepSensors()
                 flushHardwareStepCounter()
                 walkTracker.forceStartTestWalk()
                 return START_STICKY
             }
         }
-
-        val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) ?: false
-        val notification = buildNotification(currentTodaySteps())
-        startForegroundCompat(notification, fromUi)
 
         registerStepSensors()
         flushHardwareStepCounter()
@@ -172,6 +188,13 @@ class StepCounterService : Service(), SensorEventListener {
         stepDetectorSensor?.let { detector ->
             if (sensorManager.registerListener(this, detector, SensorManager.SENSOR_DELAY_NORMAL, 0)) {
                 anyRegistered = true
+            }
+        }
+        if (stepCounterSensor == null && stepDetectorSensor == null) {
+            accelerometerSensor?.let { accel ->
+                if (sensorManager.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI)) {
+                    anyRegistered = true
+                }
             }
         }
         sensorsRegistered = anyRegistered
@@ -275,21 +298,33 @@ class StepCounterService : Service(), SensorEventListener {
         activityUpdatesActive = false
     }
 
-    private fun startForegroundCompat(notification: Notification, fromUi: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val canUseLocationType = hasLocationPermission() && (fromUi || hasBackgroundLocationPermission())
-            val serviceType = if (canUseLocationType) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    private fun startForegroundCompat(notification: Notification, fromUi: Boolean): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val canUseLocationType = hasLocationPermission() && (fromUi || hasBackgroundLocationPermission())
+                val serviceType = if (canUseLocationType) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                }
+                try {
+                    startForeground(NOTIFICATION_ID, notification, serviceType)
+                } catch (_: SecurityException) {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+                }
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                startForeground(NOTIFICATION_ID, notification)
             }
-            try {
-                startForeground(NOTIFICATION_ID, notification, serviceType)
-            } catch (_: SecurityException) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-            }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            isForegroundActive = true
+            true
+        } catch (_: SecurityException) {
+            isForegroundActive = false
+            stopSelf()
+            false
+        } catch (_: IllegalStateException) {
+            isForegroundActive = false
+            stopSelf()
+            false
         }
     }
 
@@ -325,13 +360,48 @@ class StepCounterService : Service(), SensorEventListener {
                     }
                     return
                 }
-                if (gaitOk) {
-                    walkTracker.onStepDetectedPing()
+                if (stepCounterSensor == null) {
+                    val fallbackDelta = stepFilter.filterCounterDelta(
+                        rawDelta = 1,
+                        nowMs = nowMs,
+                        hasStepDetector = true
+                    )
+                    if (fallbackDelta > 0) {
+                        repository.commitVerifiedSteps(fallbackDelta)
+                        walkTracker.onStepDelta(fallbackDelta)
+                        updateNotification(currentTodaySteps())
+                    }
+                } else {
+                    if (gaitOk) {
+                        walkTracker.onStepDetectedPing()
+                    }
+                    detectorFlushCounter++
+                    if (detectorFlushCounter >= 2) {
+                        detectorFlushCounter = 0
+                        flushHardwareStepCounter()
+                    }
                 }
-                detectorFlushCounter++
-                if (detectorFlushCounter >= 2) {
-                    detectorFlushCounter = 0
-                    flushHardwareStepCounter()
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                if (stepCounterSensor != null || stepDetectorSensor != null) return
+                if (event.values.size < 3) return
+                val nowMs = System.currentTimeMillis()
+                val sampleTsMs = event.timestamp / 1_000_000L
+                if (repository.isInVehicle(nowMs)) {
+                    accelerometerFallback.reset()
+                    return
+                }
+                val delta = accelerometerFallback.onAccelerometerSample(
+                    ax = event.values[0],
+                    ay = event.values[1],
+                    az = event.values[2],
+                    sensorTimestampMs = sampleTsMs,
+                    nowMs = nowMs
+                )
+                if (delta > 0) {
+                    repository.commitVerifiedSteps(delta)
+                    walkTracker.onStepDelta(delta)
+                    updateNotification(currentTodaySteps())
                 }
             }
         }
@@ -341,6 +411,23 @@ class StepCounterService : Service(), SensorEventListener {
     private fun probeVehicleExitOnRhythmicWalk(nowMs: Long) {
         if (nowMs - lastVehicleProbeMs < 8_000L || !hasLocationPermission()) return
         lastVehicleProbeMs = nowMs
+        val gmsReady = runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+
+        if (!gmsReady) {
+            val cached = runCatching {
+                locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            }.getOrNull()
+            if (cached != null && nowMs - cached.time <= 15_000L && (!cached.hasSpeed() || cached.speed < 2.3f)) {
+                repository.setInVehicle(false)
+                walkTracker.onStepDetectedPing()
+                flushHardwareStepCounter()
+            }
+            return
+        }
+
         runCatching {
             fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                 .addOnSuccessListener { location ->
@@ -471,13 +558,37 @@ class StepCounterService : Service(), SensorEventListener {
         private const val ACTION_FORCE_FINISH = "com.traillog.steps.FORCE_FINISH"
         private const val ACTION_FORCE_START = "com.traillog.steps.FORCE_START"
         private const val EXTRA_FROM_UI = "from_ui"
+        private const val EXTRA_FOREGROUND_DISPATCH = "fg_dispatch"
         private const val EXTRA_IN_VEHICLE = "in_vehicle"
+
+        private fun startServiceSafely(
+            context: Context,
+            intent: Intent,
+            foregroundPreferred: Boolean
+        ) {
+            intent.putExtra(EXTRA_FOREGROUND_DISPATCH, foregroundPreferred)
+            runCatching {
+                if (foregroundPreferred) {
+                    ContextCompat.startForegroundService(context, intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+        }
 
         fun start(context: Context, fromUi: Boolean = false) {
             val intent = Intent(context, StepCounterService::class.java).apply {
                 putExtra(EXTRA_FROM_UI, fromUi)
             }
-            context.startForegroundService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = true)
+        }
+
+        fun tryReviveFromBackground(context: Context) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val batteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || batteryExempt) {
+                start(context, fromUi = false)
+            }
         }
 
         fun flushNow(context: Context) {
@@ -485,7 +596,7 @@ class StepCounterService : Service(), SensorEventListener {
                 action = ACTION_FLUSH
                 putExtra(EXTRA_FROM_UI, true)
             }
-            context.startForegroundService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = true)
         }
 
         fun notifyWalkTransition(context: Context, started: Boolean, fromUi: Boolean = false) {
@@ -493,7 +604,7 @@ class StepCounterService : Service(), SensorEventListener {
                 action = if (started) ACTION_WALK_ENTER else ACTION_WALK_EXIT
                 putExtra(EXTRA_FROM_UI, fromUi)
             }
-            context.startForegroundService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = true)
         }
 
         fun notifyVehicleState(context: Context, inVehicle: Boolean) {
@@ -501,7 +612,7 @@ class StepCounterService : Service(), SensorEventListener {
                 action = ACTION_VEHICLE_STATE
                 putExtra(EXTRA_IN_VEHICLE, inVehicle)
             }
-            context.startForegroundService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = true)
         }
 
         fun forceStartWalk(context: Context) {
@@ -509,21 +620,21 @@ class StepCounterService : Service(), SensorEventListener {
                 action = ACTION_FORCE_START
                 putExtra(EXTRA_FROM_UI, true)
             }
-            context.startForegroundService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = true)
         }
 
         fun forceFinishWalk(context: Context) {
             val intent = Intent(context, StepCounterService::class.java).apply {
                 action = ACTION_FORCE_FINISH
             }
-            context.startService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = false)
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, StepCounterService::class.java).apply {
                 action = ACTION_STOP
             }
-            context.startService(intent)
+            startServiceSafely(context, intent, foregroundPreferred = false)
         }
     }
 }
