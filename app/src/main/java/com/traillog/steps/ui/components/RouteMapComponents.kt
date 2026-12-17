@@ -103,12 +103,12 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 private val LAP_RING_HEXES_DARK = listOf(
-    "#E8643D", // Round 1: Vermilion
-    "#E09F5A", // Round 2: Warm Amber
-    "#EDEAE2", // Round 3: Chalk Bone
-    "#A89F91", // Round 4: Warm Taupe
-    "#C45B3B", // Round 5: Terracotta
-    "#D6C5AE"  // Round 6: Sand
+    "#669DF6", // Round 1: Google Fit Blue
+    "#34A853", // Round 2: Google Fit Emerald
+    "#FDD663", // Round 3: Google Amber
+    "#F28B82", // Round 4: Google Coral
+    "#AECBFA", // Round 5: Sky Blue
+    "#81C995"  // Round 6: Mint Green
 )
 
 internal fun routeStartDotHex(isDark: Boolean): String = if (isDark) "#22C55E" else "#16A34A"

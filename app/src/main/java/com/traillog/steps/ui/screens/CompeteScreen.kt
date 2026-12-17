@@ -394,13 +394,12 @@ fun CompeteScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
             ) {
                 item {
-                    // Calm Pinterest editorial room summary card
+                    // Google Fit M3 room summary card
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
                             .background(TrailPalette.StoneSurface)
-                            .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(22.dp))
                             .padding(18.dp)
                     ) {
                         Row(
@@ -433,9 +432,9 @@ fun CompeteScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(6.dp)
+                                                    .size(7.dp)
                                                     .clip(CircleShape)
-                                                    .background(TrailPalette.Vermilion)
+                                                    .background(TrailPalette.FitEmerald)
                                             )
                                             Text(
                                                 text = "$liveWalkers live",

@@ -43,11 +43,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -403,116 +409,123 @@ private fun TrailLogRoot(
                     }
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         color = TrailPalette.InkPrimary
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     color = TrailPalette.StoneSurface,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .clickable { showSettingsSheet = true }
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "Settings",
                             tint = TrailPalette.InkPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TrailPalette.InkPrimary
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
         },
         bottomBar = {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(TrailPalette.PuttyGround)
+                    .background(TrailPalette.StoneSurface)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = TrailPalette.StoneSurface,
-                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
-                    modifier = Modifier.fillMaxWidth()
+                HorizontalDivider(color = TrailPalette.RuleLine)
+                val navItems = listOf(
+                    "Today" to Icons.AutoMirrored.Outlined.DirectionsWalk,
+                    "Overview" to Icons.Outlined.CalendarToday,
+                    "Trends" to Icons.AutoMirrored.Outlined.ShowChart,
+                    "Rooms" to Icons.Outlined.Groups
+                )
+                val indicatorFraction =
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 3f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val indicatorFraction =
-                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 3f)
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp)
-                    ) {
-                        val tabWidth = maxWidth / 4f
-                        Box(
-                            modifier = Modifier
-                                .offset(x = tabWidth * indicatorFraction)
-                                .width(tabWidth)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(TrailPalette.InkPrimary)
+                    navItems.forEachIndexed { idx, (label, icon) ->
+                        val active = pagerState.currentPage == idx
+                        val proximity =
+                            (1f - kotlin.math.abs(indicatorFraction - idx)).coerceIn(0f, 1f)
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val pillColor = lerp(
+                            Color.Transparent,
+                            TrailPalette.VermilionTint,
+                            proximity
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf("Today", "Overview", "Trends", "Rooms").forEachIndexed { idx, label ->
-                                val active = pagerState.currentPage == idx
-                                val proximity =
-                                    (1f - kotlin.math.abs(indicatorFraction - idx)).coerceIn(0f, 1f)
-                                val interactionSource = remember { MutableInteractionSource() }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .semantics {
-                                            role = Role.Tab
-                                            selected = active
-                                        }
-                                        .clickable(
-                                            interactionSource = interactionSource,
-                                            indication = null
-                                        ) {
-                                            scope.launch {
-                                                pagerState.animateScrollToPage(
-                                                    page = idx,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                        stiffness = Spring.StiffnessMediumLow
-                                                    )
-                                                )
-                                            }
-                                        }
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        color = lerp(
-                                            TrailPalette.InkSecondary,
-                                            TrailPalette.PuttyGround,
-                                            proximity
-                                        ),
-                                        textAlign = TextAlign.Center
-                                    )
+                        val contentTint = lerp(
+                            TrailPalette.InkSecondary,
+                            TrailPalette.FitBlue,
+                            proximity
+                        )
+                        val labelColor = lerp(
+                            TrailPalette.InkSecondary,
+                            TrailPalette.InkPrimary,
+                            proximity
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = active
                                 }
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null
+                                ) {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(
+                                            page = idx,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(56.dp)
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(pillColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = contentTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                maxLines = 1,
+                                color = labelColor,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }

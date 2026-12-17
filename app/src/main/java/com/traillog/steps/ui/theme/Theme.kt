@@ -32,47 +32,50 @@ data class TrailColors(
     val vermilionTint: Color,
     val forestGreen: Color,
     val forestGreenTint: Color,
+    val amberAccent: Color,
     val crimsonError: Color
 )
 
 private val DarkTrailColors = TrailColors(
     isDark = true,
-    puttyGround = Color(0xFF161513),
-    stoneSurface = Color(0xFF23211E),
-    stoneElevated = Color(0xFF2D2A26),
-    dayMapCanvas = Color(0xFF1B1A17),
-    ruleLine = Color(0xFF34312C),
-    ruleStrong = Color(0xFF4D4840),
-    inkPrimary = Color(0xFFEDEAE2),
-    inkSecondary = Color(0xFFB5AFA3),
-    inkDisabled = Color(0xFF6E695E),
-    vermilion = Color(0xFFE8643D),
-    onVermilion = Color(0xFF161513),
-    vermilionRoute = Color(0xFFE8643D),
-    vermilionTint = Color(0xFF3B2017),
-    forestGreen = Color(0xFFE8643D),
-    forestGreenTint = Color(0xFF3B2017),
-    crimsonError = Color(0xFFFF7272)
+    puttyGround = Color(0xFF121316),
+    stoneSurface = Color(0xFF1E2025),
+    stoneElevated = Color(0xFF282B31),
+    dayMapCanvas = Color(0xFF171A1F),
+    ruleLine = Color(0xFF2E3138),
+    ruleStrong = Color(0xFF444851),
+    inkPrimary = Color(0xFFF1F3F4),
+    inkSecondary = Color(0xFF9AA0A6),
+    inkDisabled = Color(0xFF5F6368),
+    vermilion = Color(0xFF8AB4F8),
+    onVermilion = Color(0xFF0A192F),
+    vermilionRoute = Color(0xFF669DF6),
+    vermilionTint = Color(0xFF1F2F46),
+    forestGreen = Color(0xFF34A853),
+    forestGreenTint = Color(0xFF193222),
+    amberAccent = Color(0xFFF2994A),
+    crimsonError = Color(0xFFF28B82)
 )
 
 private val LightTrailColors = TrailColors(
     isDark = false,
-    puttyGround = Color(0xFFEDEAE2),
-    stoneSurface = Color(0xFFE2DDD3),
-    stoneElevated = Color(0xFFF6F4EE),
-    dayMapCanvas = Color(0xFFDCE3D6),
-    ruleLine = Color(0xFFD1CBC0),
-    ruleStrong = Color(0xFFB3ACA0),
-    inkPrimary = Color(0xFF141412),
-    inkSecondary = Color(0xFF4F4C45),
-    inkDisabled = Color(0xFF8F8A7F),
-    vermilion = Color(0xFFB32F0C),
-    onVermilion = Color(0xFFF6F4EE),
-    vermilionRoute = Color(0xFFD9441A),
-    vermilionTint = Color(0xFFF5DDD4),
-    forestGreen = Color(0xFFB32F0C),
-    forestGreenTint = Color(0xFFF5DDD4),
-    crimsonError = Color(0xFFB82424)
+    puttyGround = Color(0xFFF8F9FA),
+    stoneSurface = Color(0xFFFFFFFF),
+    stoneElevated = Color(0xFFF1F3F4),
+    dayMapCanvas = Color(0xFFE8EEF5),
+    ruleLine = Color(0xFFE0E3E7),
+    ruleStrong = Color(0xFFBDC1C6),
+    inkPrimary = Color(0xFF202124),
+    inkSecondary = Color(0xFF5F6368),
+    inkDisabled = Color(0xFF9AA0A6),
+    vermilion = Color(0xFF1A73E8),
+    onVermilion = Color(0xFFFFFFFF),
+    vermilionRoute = Color(0xFF1A73E8),
+    vermilionTint = Color(0xFFE8F0FE),
+    forestGreen = Color(0xFF1E8E3E),
+    forestGreenTint = Color(0xFFE6F4EA),
+    amberAccent = Color(0xFFE37400),
+    crimsonError = Color(0xFFD93025)
 )
 
 private val LocalTrailColors = staticCompositionLocalOf { DarkTrailColors }
@@ -110,87 +113,93 @@ object TrailPalette {
         @Composable @ReadOnlyComposable get() = LocalTrailColors.current.forestGreen
     val ForestGreenTint: Color
         @Composable @ReadOnlyComposable get() = LocalTrailColors.current.forestGreenTint
+    val FitBlue: Color
+        @Composable @ReadOnlyComposable get() = LocalTrailColors.current.vermilion
+    val FitEmerald: Color
+        @Composable @ReadOnlyComposable get() = LocalTrailColors.current.forestGreen
+    val FitAmber: Color
+        @Composable @ReadOnlyComposable get() = LocalTrailColors.current.amberAccent
     val CrimsonError: Color
         @Composable @ReadOnlyComposable get() = LocalTrailColors.current.crimsonError
 }
 
 private val DarkCounterColorScheme = darkColorScheme(
-    primary = DarkTrailColors.inkPrimary,
-    onPrimary = DarkTrailColors.puttyGround,
-    primaryContainer = DarkTrailColors.stoneSurface,
+    primary = DarkTrailColors.vermilion,
+    onPrimary = DarkTrailColors.onVermilion,
+    primaryContainer = DarkTrailColors.vermilionTint,
     onPrimaryContainer = DarkTrailColors.inkPrimary,
-    secondary = DarkTrailColors.vermilion,
-    onSecondary = DarkTrailColors.onVermilion,
-    secondaryContainer = DarkTrailColors.vermilionTint,
+    secondary = DarkTrailColors.forestGreen,
+    onSecondary = DarkTrailColors.puttyGround,
+    secondaryContainer = DarkTrailColors.forestGreenTint,
     onSecondaryContainer = DarkTrailColors.inkPrimary,
-    tertiary = DarkTrailColors.forestGreen,
+    tertiary = DarkTrailColors.amberAccent,
     onTertiary = DarkTrailColors.puttyGround,
     background = DarkTrailColors.puttyGround,
     onBackground = DarkTrailColors.inkPrimary,
-    surface = DarkTrailColors.stoneElevated,
+    surface = DarkTrailColors.stoneSurface,
     onSurface = DarkTrailColors.inkPrimary,
-    surfaceVariant = DarkTrailColors.stoneSurface,
+    surfaceVariant = DarkTrailColors.stoneElevated,
     onSurfaceVariant = DarkTrailColors.inkSecondary,
     outline = DarkTrailColors.ruleStrong,
     outlineVariant = DarkTrailColors.ruleLine,
     error = DarkTrailColors.crimsonError,
     onError = DarkTrailColors.puttyGround,
-    errorContainer = Color(0xFF3E1818),
-    onErrorContainer = Color(0xFFFFB4B4)
+    errorContainer = Color(0xFF411E1D),
+    onErrorContainer = Color(0xFFFAD2CF)
 )
 
 private val DaylightCounterColorScheme = lightColorScheme(
-    primary = LightTrailColors.inkPrimary,
-    onPrimary = LightTrailColors.puttyGround,
-    primaryContainer = LightTrailColors.stoneSurface,
-    onPrimaryContainer = LightTrailColors.inkPrimary,
-    secondary = LightTrailColors.vermilion,
-    onSecondary = LightTrailColors.onVermilion,
-    secondaryContainer = LightTrailColors.vermilionTint,
-    onSecondaryContainer = LightTrailColors.vermilion,
-    tertiary = LightTrailColors.forestGreen,
-    onTertiary = LightTrailColors.stoneElevated,
+    primary = LightTrailColors.vermilion,
+    onPrimary = LightTrailColors.onVermilion,
+    primaryContainer = LightTrailColors.vermilionTint,
+    onPrimaryContainer = LightTrailColors.vermilion,
+    secondary = LightTrailColors.forestGreen,
+    onSecondary = Color.White,
+    secondaryContainer = LightTrailColors.forestGreenTint,
+    onSecondaryContainer = LightTrailColors.forestGreen,
+    tertiary = LightTrailColors.amberAccent,
+    onTertiary = Color.White,
     background = LightTrailColors.puttyGround,
     onBackground = LightTrailColors.inkPrimary,
-    surface = LightTrailColors.stoneElevated,
+    surface = LightTrailColors.stoneSurface,
     onSurface = LightTrailColors.inkPrimary,
-    surfaceVariant = LightTrailColors.stoneSurface,
+    surfaceVariant = LightTrailColors.stoneElevated,
     onSurfaceVariant = LightTrailColors.inkSecondary,
     outline = LightTrailColors.ruleStrong,
     outlineVariant = LightTrailColors.ruleLine,
     error = LightTrailColors.crimsonError,
-    onError = LightTrailColors.stoneElevated,
-    errorContainer = Color(0xFFFCE2E2),
+    onError = Color.White,
+    errorContainer = Color(0xFFFCE8E6),
     onErrorContainer = LightTrailColors.crimsonError
 )
 
 private val CounterTypography = Typography(
     displayLarge = TextStyle(
-        fontSize = 68.sp,
-        lineHeight = 68.sp,
+        fontSize = 56.sp,
+        lineHeight = 60.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-2.4).sp,
+        letterSpacing = (-1.6).sp,
         fontFeatureSettings = "tnum"
     ),
     displayMedium = TextStyle(
-        fontSize = 42.sp,
-        lineHeight = 46.sp,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-1.4).sp,
+        letterSpacing = (-1.0).sp,
         fontFeatureSettings = "tnum"
     ),
     headlineSmall = TextStyle(
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp,
         fontFeatureSettings = "tnum"
     ),
     titleMedium = TextStyle(
         fontSize = 18.sp,
-        lineHeight = 23.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.2).sp
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.sp
     ),
     bodyMedium = TextStyle(
         fontSize = 15.sp,
@@ -198,17 +207,21 @@ private val CounterTypography = Typography(
         fontWeight = FontWeight.Normal
     ),
     labelLarge = TextStyle(
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         lineHeight = 20.sp,
-        fontWeight = FontWeight.Bold,
-        fontFeatureSettings = "tnum"
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
         fontFeatureSettings = "tnum"
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium
     )
 )
 

@@ -78,7 +78,7 @@ fun TrendsScreen(
     val shortMonthFmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
     val rangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
-    val goalGreen = if (TrailPalette.isDark) Color(0xFF22C55E) else Color(0xFF16A34A)
+    val goalGreen = TrailPalette.FitEmerald
     val activeWeek = weeks.firstOrNull()
     val priorWeek = weeks.getOrNull(1)
 
@@ -141,7 +141,6 @@ fun TrendsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -216,7 +215,6 @@ fun TrendsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -317,7 +315,6 @@ fun TrendsScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -374,7 +371,7 @@ private fun SevenDayAxisBarGraph(
 
     val gridColor = TrailPalette.RuleLine
     val axisColor = TrailPalette.RuleStrong
-    val closeBarColor = TrailPalette.Vermilion
+    val closeBarColor = TrailPalette.FitAmber
     val belowBarColor = TrailPalette.InkSecondary.copy(alpha = 0.72f)
     val emptyBarColor = TrailPalette.PuttyGround
 
@@ -388,7 +385,7 @@ private fun SevenDayAxisBarGraph(
             bars.forEach { bar ->
                 val textColor = when (bar.tier) {
                     CalendarGoalTier.MET -> goalGreen
-                    CalendarGoalTier.CLOSE -> TrailPalette.Vermilion
+                    CalendarGoalTier.CLOSE -> TrailPalette.FitAmber
                     CalendarGoalTier.BELOW -> TrailPalette.InkSecondary
                     CalendarGoalTier.NONE -> TrailPalette.InkSecondary
                 }

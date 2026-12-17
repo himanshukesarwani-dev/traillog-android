@@ -77,7 +77,8 @@ fun OverviewScreen(
     val walksByDate = remember(walks) { walks.groupBy { it.date } }
     val nf = NumberFormat.getIntegerInstance()
     val monthTitleFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
-    val goalGreen = if (TrailPalette.isDark) Color(0xFF22C55E) else Color(0xFF16A34A)
+    val goalGreen = TrailPalette.FitEmerald
+    val closeAmber = TrailPalette.FitAmber
 
     val firstOfMonth = viewedMonth.atDay(1)
     val startPad = firstOfMonth.dayOfWeek.value - 1
@@ -231,7 +232,7 @@ fun OverviewScreen(
                             val dayNumColor = if (isFuture) TrailPalette.InkDisabled else TrailPalette.InkPrimary
                             val stepColor = when (tier) {
                                 CalendarGoalTier.MET -> goalGreen
-                                CalendarGoalTier.CLOSE -> TrailPalette.Vermilion
+                                CalendarGoalTier.CLOSE -> closeAmber
                                 CalendarGoalTier.BELOW -> TrailPalette.InkSecondary
                                 CalendarGoalTier.NONE -> Color.Transparent
                             }
@@ -374,7 +375,6 @@ private fun GoalStreakCard(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = TrailPalette.StoneSurface,
-        border = BorderStroke(1.dp, TrailPalette.RuleLine),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -388,7 +388,7 @@ private fun GoalStreakCard(
                         Text(
                             text = "${analytics.currentStreak}",
                             style = MaterialTheme.typography.displayMedium,
-                            color = if (analytics.currentStreak > 0) TrailPalette.Vermilion else TrailPalette.InkPrimary
+                            color = if (analytics.currentStreak > 0) TrailPalette.FitAmber else TrailPalette.InkPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
@@ -408,8 +408,7 @@ private fun GoalStreakCard(
                 if (analytics.todayStreakActive) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = goalGreen.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, goalGreen.copy(alpha = 0.40f))
+                        color = goalGreen.copy(alpha = 0.16f)
                     ) {
                         Text(
                             text = "Goal met today",
