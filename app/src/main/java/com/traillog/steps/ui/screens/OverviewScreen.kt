@@ -104,7 +104,20 @@ fun OverviewScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        // 1. Monthly Calendar + selected day steps pill
+        // 1. Daily Goal Streak
+        item(key = "streak_section") {
+            GoalStreakCard(
+                analytics = analytics,
+                dailyGoal = dailyGoal,
+                today = today,
+                nf = nf
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            HorizontalDivider(color = TrailPalette.RuleLine)
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
+        // 2. Monthly Calendar + selected day steps pill
         item(key = "month_section") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,19 +319,6 @@ fun OverviewScreen(
                     color = TrailPalette.InkPrimary
                 )
             }
-        }
-
-        // 2. Daily Goal Streak
-        item(key = "streak_section") {
-            Spacer(modifier = Modifier.height(22.dp))
-            HorizontalDivider(color = TrailPalette.RuleLine)
-            Spacer(modifier = Modifier.height(20.dp))
-            GoalStreakCard(
-                analytics = analytics,
-                dailyGoal = dailyGoal,
-                today = today,
-                nf = nf
-            )
             Spacer(modifier = Modifier.height(20.dp))
         }
     }

@@ -95,7 +95,6 @@ import com.traillog.steps.ui.screens.OverviewScreen
 import com.traillog.steps.ui.screens.RoomInviteQrSheet
 import com.traillog.steps.ui.screens.SettingsSheet
 import com.traillog.steps.ui.screens.TodayScreen
-import com.traillog.steps.ui.screens.TrendsScreen
 import com.traillog.steps.ui.theme.TrailLogTheme
 import com.traillog.steps.ui.theme.TrailPalette
 import kotlinx.coroutines.launch
@@ -196,7 +195,7 @@ private fun TrailLogRoot(
     val groupRoutes by viewModel.groupRoutes.collectAsState()
     val roomMapOpen by viewModel.roomMapOpen.collectAsState()
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var selectedWalk by remember { mutableStateOf<WalkSession?>(null) }
     var inspectingLiveWalk by remember { mutableStateOf(false) }
     var selectedFriendRoute by remember { mutableStateOf<MemberRoute?>(null) }
@@ -211,7 +210,7 @@ private fun TrailLogRoot(
 
     LaunchedEffect(pendingInviteCode) {
         if (!pendingInviteCode.isNullOrBlank()) {
-            pagerState.animateScrollToPage(3)
+            pagerState.animateScrollToPage(2)
             if (cloudConfig.isConfigured) {
                 showJoinGroupSheet = true
             } else {
@@ -365,9 +364,6 @@ private fun TrailLogRoot(
     val todayKey = todayDate.toString()
     val todayEntry = entries.firstOrNull { it.date == todayKey }
     val todayWalks = remember(walks, todayKey) { walks.filter { it.date == todayKey } }
-    val weeklySummaries = remember(entries, walks, dailyGoal) {
-        viewModel.buildWeeklySummaries(entries, walks, dailyGoal)
-    }
     val overallAnalytics = remember(entries, walks, dailyGoal) {
         viewModel.buildOverallAnalytics(entries, walks, dailyGoal)
     }
@@ -398,7 +394,6 @@ private fun TrailLogRoot(
                     val label = when (page) {
                         0 -> todayTitle
                         1 -> "Overview"
-                        2 -> "Trends"
                         else -> "Rooms"
                     }
                     Text(
@@ -450,13 +445,13 @@ private fun TrailLogRoot(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val indicatorFraction =
-                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 3f)
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(4.dp)
                     ) {
-                        val tabWidth = maxWidth / 4f
+                        val tabWidth = maxWidth / 3f
                         Box(
                             modifier = Modifier
                                 .offset(x = tabWidth * indicatorFraction)
@@ -469,7 +464,7 @@ private fun TrailLogRoot(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("Today", "Overview", "Trends", "Rooms").forEachIndexed { idx, label ->
+                            listOf("Today", "Overview", "Rooms").forEachIndexed { idx, label ->
                                 val active = pagerState.currentPage == idx
                                 val proximity =
                                     (1f - kotlin.math.abs(indicatorFraction - idx)).coerceIn(0f, 1f)
@@ -521,7 +516,7 @@ private fun TrailLogRoot(
     ) { innerPadding ->
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 3,
+            beyondViewportPageCount = 2,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -551,13 +546,6 @@ private fun TrailLogRoot(
                     }
                 )
 
-                2 -> TrendsScreen(
-                    entries = entries,
-                    weeks = weeklySummaries,
-                    analytics = overallAnalytics,
-                    dailyGoal = dailyGoal
-                )
-
                 else -> CompeteScreen(
                     cloudConfig = cloudConfig,
                     groups = groups,
@@ -584,7 +572,7 @@ private fun TrailLogRoot(
                     onOpenCreateGroup = { showCreateGroupSheet = true },
                     onOpenJoinGroup = { showJoinGroupSheet = true },
                     onOpenCloudSetup = { showCloudSetupSheet = true },
-                    isVisible = pagerState.settledPage == 3
+                    isVisible = pagerState.settledPage == 2
                 )
             }
         }
