@@ -130,7 +130,7 @@ fun TodayScreen(
             Text(
                 text = if (goalMet) "Goal met · ${nf.format(dailyGoal)}" else "${(rawProgress * 100).toInt()}% of ${nf.format(dailyGoal)}",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (goalMet) TrailPalette.ForestGreen else TrailPalette.InkSecondary
+                color = if (goalMet) TrailPalette.Vermilion else TrailPalette.InkSecondary
             )
         }
 
@@ -149,7 +149,7 @@ fun TodayScreen(
                         .fillMaxWidth(displayProgress)
                         .height(10.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (goalMet) TrailPalette.ForestGreen else TrailPalette.Vermilion)
+                        .background(if (goalMet) TrailPalette.InkPrimary else TrailPalette.Vermilion)
                 )
             }
         }

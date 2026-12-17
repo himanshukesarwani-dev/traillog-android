@@ -100,20 +100,20 @@ import kotlin.math.max
 
 private val LAP_RING_HEXES_DARK = listOf(
     "#E8643D", // Round 1: Vermilion
-    "#F4A261", // Round 2: Amber
-    "#42B87D", // Round 3: Forest Green
-    "#5B9BD5", // Round 4: Cerulean
-    "#E57C9A", // Round 5: Rose
-    "#E9C46A"  // Round 6: Ochre
+    "#E09F5A", // Round 2: Warm Amber
+    "#EDEAE2", // Round 3: Chalk Bone
+    "#A89F91", // Round 4: Warm Taupe
+    "#C45B3B", // Round 5: Terracotta
+    "#D6C5AE"  // Round 6: Sand
 )
 
 private val LAP_RING_HEXES_LIGHT = listOf(
     "#D9441A", // Round 1: Deep Vermilion
-    "#C96F1A", // Round 2: Burnt Amber
-    "#156B41", // Round 3: Forest Green
-    "#2563EB", // Round 4: Cobalt
-    "#B83268", // Round 5: Berry
-    "#A16207"  // Round 6: Gold
+    "#B86B22", // Round 2: Ochre
+    "#141412", // Round 3: Charcoal Ink
+    "#6E675B", // Round 4: Warm Stone
+    "#A63314", // Round 5: Rust
+    "#8A7963"  // Round 6: Sandstone
 )
 
 @Composable
@@ -142,7 +142,7 @@ fun RoutePathThumbnail(
             val isDark = TrailPalette.isDark
             val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
             val routeColor = TrailPalette.VermilionRoute
-            val startColor = TrailPalette.ForestGreen
+            val startColor = TrailPalette.InkPrimary
             val strokeRingColor = TrailPalette.StoneElevated
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val pad = 18.dp.toPx()
@@ -874,7 +874,7 @@ fun OsmRouteMapView(
 
             val casingHex = if (isDark) "#161513" else "#FAF8F2"
             val routeHex = if (isDark) "#E8643D" else "#D9441A"
-            val startHex = if (isDark) "#42B87D" else "#156B41"
+            val startHex = if (isDark) "#EDEAE2" else "#141412"
             val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
 
             val lapsToRender = analyzed.laps.filter { it.points.size >= 2 }

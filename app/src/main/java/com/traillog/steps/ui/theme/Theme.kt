@@ -50,8 +50,8 @@ private val DarkTrailColors = TrailColors(
     onVermilion = Color(0xFF161513),
     vermilionRoute = Color(0xFFE8643D),
     vermilionTint = Color(0xFF3B2017),
-    forestGreen = Color(0xFF42B87D),
-    forestGreenTint = Color(0xFF193024),
+    forestGreen = Color(0xFFE8643D),
+    forestGreenTint = Color(0xFF3B2017),
     crimsonError = Color(0xFFFF7272)
 )
 
@@ -70,8 +70,8 @@ private val LightTrailColors = TrailColors(
     onVermilion = Color(0xFFF6F4EE),
     vermilionRoute = Color(0xFFD9441A),
     vermilionTint = Color(0xFFF5DDD4),
-    forestGreen = Color(0xFF156B41),
-    forestGreenTint = Color(0xFFD8EBE0),
+    forestGreen = Color(0xFFB32F0C),
+    forestGreenTint = Color(0xFFF5DDD4),
     crimsonError = Color(0xFFB82424)
 )
 

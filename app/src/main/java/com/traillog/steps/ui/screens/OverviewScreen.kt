@@ -166,9 +166,7 @@ fun OverviewScreen(
                     Text(
                         text = "${analytics.currentStreak}d",
                         style = MaterialTheme.typography.displayMedium,
-                        color = if (analytics.todayStreakActive) {
-                            TrailPalette.ForestGreen
-                        } else if (analytics.currentStreak > 0) {
+                        color = if (analytics.currentStreak > 0) {
                             TrailPalette.Vermilion
                         } else {
                             TrailPalette.InkPrimary
@@ -445,8 +443,8 @@ fun OverviewScreen(
                             val dotColor = when {
                                 isSelected -> TrailPalette.OnVermilion
                                 isFuture || daySteps == 0 -> Color.Transparent
-                                goalMet -> TrailPalette.ForestGreen
-                                else -> TrailPalette.InkPrimary
+                                goalMet -> TrailPalette.Vermilion
+                                else -> TrailPalette.InkSecondary
                             }
 
                             Box(
@@ -536,7 +534,7 @@ fun OverviewScreen(
                 Text(
                     text = nf.format(selectedSteps),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = if (selectedSteps >= dailyGoal) TrailPalette.ForestGreen else TrailPalette.InkPrimary
+                    color = if (selectedSteps >= dailyGoal) TrailPalette.Vermilion else TrailPalette.InkPrimary
                 )
             }
         }
@@ -706,9 +704,9 @@ private fun MonthlyDailyTrendBars(
                     }
                     val color = when {
                         date.isAfter(today) || steps == 0 -> TrailPalette.StoneSurface
-                        date == today -> TrailPalette.Vermilion
-                        steps >= dailyGoal -> TrailPalette.ForestGreen
-                        else -> TrailPalette.InkPrimary
+                        steps >= dailyGoal -> TrailPalette.Vermilion
+                        date == today -> TrailPalette.InkSecondary
+                        else -> TrailPalette.InkDisabled
                     }
                     Box(
                         modifier = Modifier
@@ -785,8 +783,8 @@ private fun MinimalWeekBars(
                     val ratio = (day.steps.toFloat() / maxSteps).coerceIn(0f, 1f)
                     val barDp = if (day.steps == 0) 6.dp else (82f * ratio).coerceAtLeast(12f).dp
                     val color = when {
-                        day.steps >= dailyGoal -> TrailPalette.ForestGreen
-                        day.steps > 0 -> TrailPalette.Vermilion
+                        day.steps >= dailyGoal -> TrailPalette.Vermilion
+                        day.steps > 0 -> TrailPalette.InkDisabled
                         else -> TrailPalette.StoneSurface
                     }
                     Box(
@@ -888,7 +886,7 @@ private fun DayRowItem(
         Text(
             text = nf.format(day.steps),
             style = MaterialTheme.typography.headlineSmall,
-            color = if (goalMet) TrailPalette.ForestGreen else TrailPalette.InkPrimary
+            color = if (goalMet) TrailPalette.Vermilion else TrailPalette.InkPrimary
         )
     }
 }
