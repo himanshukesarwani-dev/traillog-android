@@ -544,7 +544,6 @@ private fun TrailLogRoot(
                 1 -> OverviewScreen(
                     entries = entries,
                     walks = walks,
-                    weeks = weeklySummaries,
                     analytics = overallAnalytics,
                     dailyGoal = dailyGoal,
                     onOpenDay = { dateKey, label ->

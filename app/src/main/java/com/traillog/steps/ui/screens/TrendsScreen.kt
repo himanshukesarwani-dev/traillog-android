@@ -1,13 +1,13 @@
 package com.traillog.steps.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.WeeklySummary
@@ -33,14 +41,16 @@ import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private data class TrendBarItem(
-    val label: String,
+private data class AxisChartPoint(
+    val xLabel: String,
     val value: Int,
-    val highlight: Boolean
+    val isFuture: Boolean = false
 )
 
 @Composable
@@ -57,28 +67,33 @@ fun TrendsScreen(
     val nf = NumberFormat.getIntegerInstance()
     val monthTitleFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
     val shortMonthFmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
-    val rangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
-    val weekTrendBars = remember(weeks, today) {
-        val byEnd = weeks.associateBy { it.weekEnd }
-        (5L downTo 0L).map { offset ->
-            val windowEnd = today.minusDays(offset * 7L)
-            val total = byEnd[windowEnd]?.totalSteps ?: 0
-            val label = if (offset == 0L) "Last 7d" else windowEnd.format(rangeFmt)
-            TrendBarItem(label = label, value = total, highlight = offset == 0L)
+    val sevenDayPoints = remember(entryMap, today) {
+        (6L downTo 0L).map { offset ->
+            val d = today.minusDays(offset)
+            AxisChartPoint(
+                xLabel = d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                value = entryMap[d.toString()]?.steps ?: 0
+            )
         }
     }
+    val sevenDayTotal = remember(sevenDayPoints) { sevenDayPoints.sumOf { it.value } }
+    val priorSevenDayTotal = weeks.getOrNull(1)?.totalSteps ?: 0
 
-    val currentMonthDays = remember(currentMonth, entryMap, today) {
+    val monthDayPoints = remember(currentMonth, entryMap, today) {
         (1..currentMonth.lengthOfMonth()).map { day ->
-            val date = currentMonth.atDay(day)
-            val steps = if (date.isAfter(today)) 0 else (entryMap[date.toString()]?.steps ?: 0)
-            date to steps
+            val d = currentMonth.atDay(day)
+            val future = d.isAfter(today)
+            AxisChartPoint(
+                xLabel = day.toString(),
+                value = if (future) 0 else (entryMap[d.toString()]?.steps ?: 0),
+                isFuture = future
+            )
         }
     }
-    val currentMonthTotal = remember(currentMonthDays) { currentMonthDays.sumOf { it.second } }
-    val elapsedDays = remember(currentMonthDays, today) {
-        currentMonthDays.count { !it.first.isAfter(today) }.coerceAtLeast(1)
+    val currentMonthTotal = remember(monthDayPoints) { monthDayPoints.sumOf { it.value } }
+    val elapsedDays = remember(monthDayPoints) {
+        monthDayPoints.count { !it.isFuture }.coerceAtLeast(1)
     }
     val prevMonth = currentMonth.minusMonths(1)
     val prevMonthTotal = remember(prevMonth, entryMap) {
@@ -86,14 +101,14 @@ fun TrendsScreen(
             entryMap[prevMonth.atDay(day).toString()]?.steps ?: 0
         }
     }
+    val monthTickIndices = remember(monthDayPoints.size) {
+        val lastIdx = (monthDayPoints.size - 1).coerceAtLeast(0)
+        listOf(0, 9.coerceAtMost(lastIdx), 19.coerceAtMost(lastIdx), lastIdx).distinct()
+    }
 
-    val sixMonthBars = remember(analytics.monthlyTotals) {
-        analytics.monthlyTotals.mapIndexed { idx, (label, total) ->
-            TrendBarItem(
-                label = label,
-                value = total,
-                highlight = idx == analytics.monthlyTotals.lastIndex
-            )
+    val sixMonthPoints = remember(analytics.monthlyTotals) {
+        analytics.monthlyTotals.map { (label, total) ->
+            AxisChartPoint(xLabel = label, value = total)
         }
     }
 
@@ -101,15 +116,12 @@ fun TrendsScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        // 1. 7-Day Trend first (recent weekly momentum)
-        item(key = "week_trend_section") {
-            val currentWeekTotal = weekTrendBars.lastOrNull()?.value ?: 0
-            val prevWeekTotal = weekTrendBars.getOrNull(weekTrendBars.lastIndex - 1)?.value ?: 0
-            val weekDeltaText = formatDeltaCaption(
-                current = currentWeekTotal,
-                previous = prevWeekTotal,
+        item(key = "seven_day_graph") {
+            val deltaText = formatDeltaCaption(
+                current = sevenDayTotal,
+                previous = priorSevenDayTotal,
                 unit = "prior 7d",
-                dailyAvg = weeks.firstOrNull()?.dailyAverage ?: 0,
+                dailyAvg = sevenDayTotal / 7,
                 nf = nf
             )
             Surface(
@@ -126,23 +138,27 @@ fun TrendsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = nf.format(currentWeekTotal),
+                        text = nf.format(sevenDayTotal),
                         style = MaterialTheme.typography.displayMedium,
                         color = TrailPalette.InkPrimary
                     )
                     Text(
-                        text = weekDeltaText,
+                        text = deltaText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = TrailPalette.InkSecondary
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    MinimalTrendBars(items = weekTrendBars)
+                    Spacer(modifier = Modifier.height(18.dp))
+                    StepAxisLineGraph(
+                        points = sevenDayPoints,
+                        goalLineValue = dailyGoal,
+                        xLabelIndices = sevenDayPoints.indices.toList(),
+                        showPointDots = true
+                    )
                 }
             }
         }
 
-        // 2. Month Trend
-        item(key = "month_trend_section") {
+        item(key = "month_graph") {
             TrendDivider()
             val monthAvg = currentMonthTotal / elapsedDays
             val monthDeltaText = formatDeltaCaption(
@@ -163,16 +179,16 @@ fun TrendsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            MonthlyDailyTrendBars(
-                days = currentMonthDays,
-                dailyGoal = dailyGoal,
-                today = today
+            Spacer(modifier = Modifier.height(18.dp))
+            StepAxisLineGraph(
+                points = monthDayPoints,
+                goalLineValue = dailyGoal,
+                xLabelIndices = monthTickIndices,
+                showPointDots = false
             )
         }
 
-        // 3. 6-Month Trend
-        item(key = "six_month_trend_section") {
+        item(key = "six_month_graph") {
             TrendDivider()
             Text(
                 text = "6-Month Trend",
@@ -181,14 +197,233 @@ fun TrendsScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Monthly consistency across the past 6 months",
+                text = "Monthly step totals over the last 6 months",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            MinimalTrendBars(items = sixMonthBars)
+            Spacer(modifier = Modifier.height(18.dp))
+            StepAxisLineGraph(
+                points = sixMonthPoints,
+                goalLineValue = null,
+                xLabelIndices = sixMonthPoints.indices.toList(),
+                showPointDots = true
+            )
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+}
+
+@Composable
+private fun StepAxisLineGraph(
+    points: List<AxisChartPoint>,
+    goalLineValue: Int?,
+    xLabelIndices: List<Int>,
+    showPointDots: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val activeValues = points.filter { !it.isFuture }.map { it.value }
+    val peakData = activeValues.maxOrNull() ?: 0
+    val rawMax = max(peakData, goalLineValue ?: 0).coerceAtLeast(1_000)
+    val yMax = niceAxisMax(rawMax)
+    val yMid = yMax / 2
+
+    val gridColor = TrailPalette.RuleLine
+    val axisColor = TrailPalette.RuleStrong
+    val lineColor = TrailPalette.Vermilion
+    val surfaceBg = TrailPalette.StoneSurface
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+        ) {
+            // Left Y-axis labels
+            Column(
+                modifier = Modifier
+                    .width(40.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = formatAxisStepLabel(yMax),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = TrailPalette.InkSecondary
+                )
+                Text(
+                    text = formatAxisStepLabel(yMid),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = TrailPalette.InkSecondary
+                )
+                Text(
+                    text = "0",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = TrailPalette.InkSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(vertical = 6.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+
+                // Horizontal grid lines at yMax, yMid, 0
+                listOf(0f, h / 2f, h).forEachIndexed { idx, y ->
+                    drawLine(
+                        color = if (idx == 2) axisColor else gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = if (idx == 2) 2f else 1.5f,
+                        pathEffect = if (idx == 2) null else dashEffect
+                    )
+                }
+
+                // Vertical Y-axis line on left edge
+                drawLine(
+                    color = axisColor,
+                    start = Offset(0f, 0f),
+                    end = Offset(0f, h),
+                    strokeWidth = 2f
+                )
+
+                // Dashed goal threshold line when present
+                if (goalLineValue != null && goalLineValue in 1..yMax) {
+                    val goalY = h - (goalLineValue.toFloat() / yMax) * h
+                    drawLine(
+                        color = Color(0xFF9C9588).copy(alpha = 0.7f),
+                        start = Offset(0f, goalY),
+                        end = Offset(w, goalY),
+                        strokeWidth = 2f,
+                        pathEffect = dashEffect
+                    )
+                }
+
+                val plottedIndices = points.indices.filter { !points[it].isFuture }
+                if (plottedIndices.isNotEmpty() && points.size > 1) {
+                    val coords = plottedIndices.map { i ->
+                        val x = (i.toFloat() / (points.size - 1)) * w
+                        val y = (h - (points[i].value.toFloat() / yMax) * h).coerceIn(0f, h)
+                        Offset(x, y)
+                    }
+
+                    if (coords.size >= 2) {
+                        val areaPath = Path().apply {
+                            moveTo(coords.first().x, h)
+                            coords.forEach { pt -> lineTo(pt.x, pt.y) }
+                            lineTo(coords.last().x, h)
+                            close()
+                        }
+                        drawPath(
+                            path = areaPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    lineColor.copy(alpha = 0.24f),
+                                    lineColor.copy(alpha = 0.0f)
+                                )
+                            )
+                        )
+
+                        val linePath = Path().apply {
+                            moveTo(coords.first().x, coords.first().y)
+                            for (i in 1 until coords.size) {
+                                lineTo(coords[i].x, coords[i].y)
+                            }
+                        }
+                        drawPath(
+                            path = linePath,
+                            color = lineColor,
+                            style = Stroke(
+                                width = 3.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+
+                    if (showPointDots) {
+                        coords.forEach { pt ->
+                            drawCircle(color = surfaceBg, radius = 4.5.dp.toPx(), center = pt)
+                            drawCircle(color = lineColor, radius = 2.8.dp.toPx(), center = pt)
+                        }
+                    } else if (coords.isNotEmpty()) {
+                        val lastPt = coords.last()
+                        drawCircle(color = surfaceBg, radius = 5.dp.toPx(), center = lastPt)
+                        drawCircle(color = lineColor, radius = 3.2.dp.toPx(), center = lastPt)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Bottom X-axis labels aligned with plotted domain
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            xLabelIndices.forEach { idx ->
+                val lbl = points.getOrNull(idx)?.xLabel.orEmpty()
+                Text(
+                    text = lbl,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = TrailPalette.InkSecondary
+                )
+            }
+        }
+
+        if (goalLineValue != null && goalLineValue in 1..yMax) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Dashed line: ${formatAxisStepLabel(goalLineValue)} daily goal",
+                style = MaterialTheme.typography.labelSmall,
+                color = TrailPalette.InkSecondary,
+                modifier = Modifier.padding(start = 48.dp)
+            )
+        }
+    }
+}
+
+internal fun niceAxisMax(rawMax: Int): Int {
+    val safe = rawMax.coerceAtLeast(1_000)
+    val step = when {
+        safe <= 12_000 -> 2_000
+        safe <= 40_000 -> 5_000
+        safe <= 120_000 -> 20_000
+        else -> 50_000
+    }
+    return ceil(safe.toDouble() / step).toInt() * step
+}
+
+internal fun formatAxisStepLabel(steps: Int): String {
+    if (steps == 0) return "0"
+    if (steps < 1_000) return steps.toString()
+    return if (steps % 1_000 == 0) {
+        "${steps / 1_000}k"
+    } else {
+        val tenths = (steps + 50) / 100
+        "${tenths / 10}.${tenths % 10}k"
     }
 }
 
@@ -197,23 +432,6 @@ private fun TrendDivider() {
     Spacer(modifier = Modifier.height(24.dp))
     HorizontalDivider(color = TrailPalette.RuleLine)
     Spacer(modifier = Modifier.height(20.dp))
-}
-
-@Composable
-private fun TrendMetric(value: String, label: String) {
-    Column {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            color = TrailPalette.InkPrimary
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = TrailPalette.InkSecondary
-        )
-    }
 }
 
 private fun formatDeltaCaption(
@@ -228,123 +446,4 @@ private fun formatDeltaCaption(
     val pct = (((current - previous).toDouble() / previous) * 100.0).roundToInt()
     val sign = if (pct > 0) "+" else ""
     return "$avgPart · $sign$pct% vs $unit"
-}
-
-@Composable
-private fun MinimalTrendBars(items: List<TrendBarItem>) {
-    val maxVal = items.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            items.forEach { item ->
-                val ratio = (item.value.toFloat() / maxVal).coerceIn(0f, 1f)
-                val barDp = if (item.value == 0) 6.dp else (82f * ratio).coerceAtLeast(12f).dp
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(14.dp)
-                            .height(barDp)
-                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                            .background(
-                                when {
-                                    item.value == 0 -> TrailPalette.StoneSurface
-                                    item.highlight -> TrailPalette.Vermilion
-                                    else -> TrailPalette.InkPrimary.copy(alpha = 0.72f)
-                                }
-                            )
-                    )
-                }
-            }
-        }
-        HorizontalDivider(color = TrailPalette.RuleLine)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            items.forEach { item ->
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (item.highlight) TrailPalette.InkPrimary else TrailPalette.InkSecondary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthlyDailyTrendBars(
-    days: List<Pair<LocalDate, Int>>,
-    dailyGoal: Int,
-    today: LocalDate
-) {
-    val maxSteps = max(dailyGoal, days.maxOfOrNull { it.second } ?: dailyGoal).coerceAtLeast(1)
-    val goalRatio = (dailyGoal.toFloat() / maxSteps).coerceIn(0.1f, 1f)
-    val lastDay = days.size
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-        ) {
-            HorizontalDivider(
-                color = TrailPalette.RuleLine.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = (72f * goalRatio).dp)
-            )
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                days.forEach { (date, steps) ->
-                    val ratio = (steps.toFloat() / maxSteps).coerceIn(0f, 1f)
-                    val barDp = when {
-                        date.isAfter(today) || steps == 0 -> 4.dp
-                        else -> (72f * ratio).coerceAtLeast(10f).dp
-                    }
-                    val color = when {
-                        date.isAfter(today) || steps == 0 -> TrailPalette.StoneSurface
-                        steps >= dailyGoal -> TrailPalette.Vermilion
-                        date == today -> TrailPalette.InkPrimary
-                        else -> TrailPalette.InkDisabled
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(barDp)
-                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                            .background(color)
-                    )
-                }
-            }
-        }
-        HorizontalDivider(color = TrailPalette.RuleLine)
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            listOf("1", "10", "20", lastDay.toString()).forEach { mark ->
-                Text(
-                    text = mark,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TrailPalette.InkSecondary
-                )
-            }
-        }
-    }
 }

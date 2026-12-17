@@ -644,4 +644,17 @@ class TrackingAccuracyTest {
         }
         assertEquals(12, counted)
     }
+
+    @Test
+    fun trendsAxisHelpersRoundCleanlyAndFormatLabels() {
+        assertEquals(8_000, com.traillog.steps.ui.screens.niceAxisMax(8_000))
+        assertEquals(12_000, com.traillog.steps.ui.screens.niceAxisMax(11_200))
+        assertEquals(20_000, com.traillog.steps.ui.screens.niceAxisMax(16_400))
+        assertEquals(60_000, com.traillog.steps.ui.screens.niceAxisMax(52_770))
+
+        assertEquals("0", com.traillog.steps.ui.screens.formatAxisStepLabel(0))
+        assertEquals("800", com.traillog.steps.ui.screens.formatAxisStepLabel(800))
+        assertEquals("8k", com.traillog.steps.ui.screens.formatAxisStepLabel(8_000))
+        assertEquals("7.5k", com.traillog.steps.ui.screens.formatAxisStepLabel(7_500))
+    }
 }

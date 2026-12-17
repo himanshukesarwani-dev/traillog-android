@@ -48,9 +48,6 @@ import androidx.compose.ui.unit.sp
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.WalkSession
-import com.traillog.steps.data.WeeklyDayRow
-import com.traillog.steps.data.WeeklySummary
-import com.traillog.steps.ui.components.formatDuration
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -58,13 +55,11 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.max
 
 @Composable
 fun OverviewScreen(
     entries: List<DailyStepEntry>,
     walks: List<WalkSession>,
-    weeks: List<WeeklySummary>,
     analytics: OverallAnalytics,
     dailyGoal: Int,
     onOpenDay: (dateKey: String, dateLabel: String) -> Unit,
@@ -72,7 +67,6 @@ fun OverviewScreen(
 ) {
     val today = LocalDate.now()
     val currentMonth = YearMonth.from(today)
-    var selectedWeekIdx by remember { mutableStateOf(0) }
     var viewedMonth by remember { mutableStateOf(currentMonth) }
     var selectedDate by remember { mutableStateOf(today) }
 
@@ -81,10 +75,6 @@ fun OverviewScreen(
     val nf = NumberFormat.getIntegerInstance()
     val monthTitleFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
     val selectedFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
-    val rangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-
-    val clampedWeekIdx = selectedWeekIdx.coerceIn(0, (weeks.lastIndex).coerceAtLeast(0))
-    val activeWeek = weeks.getOrNull(clampedWeekIdx)
 
     val firstOfMonth = viewedMonth.atDay(1)
     val startPad = firstOfMonth.dayOfWeek.value - 1
@@ -115,136 +105,8 @@ fun OverviewScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        // 1. Last 7 Days first: what we did in the past week
-        if (activeWeek != null) {
-            item(key = "week_section") {
-                val weekKm = if (activeWeek.totalDistanceMeters > 0.0) {
-                    activeWeek.totalDistanceMeters / 1000.0
-                } else {
-                    (activeWeek.totalSteps * 0.74) / 1000.0
-                }
-                val weekWalkLabel = if (activeWeek.totalDurationMs > 0L) {
-                    formatDuration(activeWeek.totalDurationMs, fallbackMin = 1)
-                } else {
-                    "0m"
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = if (clampedWeekIdx == 0) "Last 7 Days" else "7-Day Window",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = TrailPalette.InkPrimary
-                        )
-                        Text(
-                            text = "${activeWeek.weekStart.format(rangeFmt)} - ${activeWeek.weekEnd.format(rangeFmt)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TrailPalette.InkSecondary
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
-                            onClick = { if (clampedWeekIdx < weeks.lastIndex) selectedWeekIdx = clampedWeekIdx + 1 },
-                            enabled = clampedWeekIdx < weeks.lastIndex,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(TrailPalette.StoneSurface)
-                                .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(12.dp))
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                                contentDescription = "Previous 7 days",
-                                tint = if (clampedWeekIdx < weeks.lastIndex) TrailPalette.InkPrimary else TrailPalette.InkDisabled
-                            )
-                        }
-                        IconButton(
-                            onClick = { if (clampedWeekIdx > 0) selectedWeekIdx = clampedWeekIdx - 1 },
-                            enabled = clampedWeekIdx > 0,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(TrailPalette.StoneSurface)
-                                .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(12.dp))
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                contentDescription = "Next 7 days",
-                                tint = if (clampedWeekIdx > 0) TrailPalette.InkPrimary else TrailPalette.InkDisabled
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = nf.format(activeWeek.totalSteps),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = TrailPalette.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "%.1f km · %s walked · %d %s · %d/%d goals".format(
-                        weekKm,
-                        weekWalkLabel,
-                        activeWeek.walks.size,
-                        if (activeWeek.walks.size == 1) "walk" else "walks",
-                        activeWeek.goalMetDays,
-                        7
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TrailPalette.InkSecondary
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-                MinimalWeekBars(days = activeWeek.days, dailyGoal = dailyGoal, today = today)
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    activeWeek.days
-                        .filter { !it.date.isAfter(today) }
-                        .reversed()
-                        .forEach { day ->
-                            DayRowItem(
-                                day = day,
-                                dailyGoal = dailyGoal,
-                                today = today,
-                                onClick = {
-                                    val fmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-                                    val label = when (day.date) {
-                                        today -> "Today"
-                                        today.minusDays(1) -> "Yesterday"
-                                        else -> day.date.format(fmt)
-                                    }
-                                    onOpenDay(day.date.toString(), label)
-                                }
-                            )
-                        }
-                }
-            }
-        }
-
-        // 2. Goal Streak
-        item(key = "streak_section") {
-            if (activeWeek != null) {
-                SectionSpacerDivider()
-            }
-            GoalStreakCard(
-                analytics = analytics,
-                dailyGoal = dailyGoal,
-                today = today,
-                nf = nf
-            )
-        }
-
-        // 3. Calendar
+        // 1. Monthly Calendar + selected day steps pill
         item(key = "month_section") {
-            SectionSpacerDivider()
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -449,7 +311,20 @@ fun OverviewScreen(
                     color = TrailPalette.InkPrimary
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // 2. Daily Goal Streak
+        item(key = "streak_section") {
+            Spacer(modifier = Modifier.height(22.dp))
+            HorizontalDivider(color = TrailPalette.RuleLine)
+            Spacer(modifier = Modifier.height(20.dp))
+            GoalStreakCard(
+                analytics = analytics,
+                dailyGoal = dailyGoal,
+                today = today,
+                nf = nf
+            )
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
@@ -560,165 +435,6 @@ private fun GoalStreakCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SectionSpacerDivider() {
-    Spacer(modifier = Modifier.height(24.dp))
-    HorizontalDivider(color = TrailPalette.RuleLine)
-    Spacer(modifier = Modifier.height(20.dp))
-}
-
-@Composable
-private fun MinimalWeekBars(
-    days: List<WeeklyDayRow>,
-    dailyGoal: Int,
-    today: LocalDate
-) {
-    val maxSteps = max(dailyGoal, days.maxOfOrNull { it.steps } ?: dailyGoal).coerceAtLeast(1)
-    val goalRatio = (dailyGoal.toFloat() / maxSteps).coerceIn(0.1f, 1f)
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-        ) {
-            HorizontalDivider(
-                color = TrailPalette.RuleLine.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = (82f * goalRatio).dp)
-            )
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                days.forEach { day ->
-                    val ratio = (day.steps.toFloat() / maxSteps).coerceIn(0f, 1f)
-                    val barDp = if (day.steps == 0) 6.dp else (82f * ratio).coerceAtLeast(12f).dp
-                    val color = when {
-                        day.steps >= dailyGoal -> TrailPalette.Vermilion
-                        day.steps > 0 -> TrailPalette.InkPrimary.copy(alpha = 0.65f)
-                        else -> TrailPalette.StoneSurface
-                    }
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(12.dp)
-                                .height(barDp)
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                .background(color)
-                        )
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = TrailPalette.RuleLine)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            days.forEach { day ->
-                val label = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (day.date == today) TrailPalette.InkPrimary else TrailPalette.InkSecondary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DayRowItem(
-    day: WeeklyDayRow,
-    dailyGoal: Int,
-    today: LocalDate,
-    onClick: () -> Unit
-) {
-    val nf = NumberFormat.getIntegerInstance()
-    val fmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-    val dayLabel = when (day.date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> day.date.format(fmt)
-    }
-    val goalMet = day.steps >= dailyGoal
-    val mappedKm = day.walks.sumOf { it.distanceMeters } / 1000.0
-    val estKm = (day.steps * 0.74) / 1000.0
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(TrailPalette.StoneSurface)
-            .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = dayLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TrailPalette.InkPrimary
-                )
-                if (goalMet) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(TrailPalette.Vermilion)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            val sub = if (day.walks.isNotEmpty()) {
-                "%.2f km · %d walk%s".format(
-                    mappedKm,
-                    day.walks.size,
-                    if (day.walks.size == 1) "" else "s"
-                )
-            } else {
-                "~%.1f km".format(estKm)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TrailPalette.InkSecondary
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                    contentDescription = "Open day",
-                    tint = TrailPalette.InkSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-
-        Text(
-            text = nf.format(day.steps),
-            style = MaterialTheme.typography.headlineSmall,
-            color = TrailPalette.InkPrimary
-        )
     }
 }
 
