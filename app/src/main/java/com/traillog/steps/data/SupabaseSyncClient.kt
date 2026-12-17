@@ -385,7 +385,7 @@ class SupabaseSyncClient {
 
     companion object {
         private const val INVITE_WEB_BASE =
-            "https://himanshukesarwani-dev.github.io/traillog-android/join/"
+            "https://himanshukesarwani-dev.github.io/walk-karo-doston/join/"
         internal const val MAX_SYNC_POINTS_PER_WALK = 160
 
         fun collectRoutesForWindow(

@@ -10,8 +10,8 @@ Automatic pocket step counter, outdoor OpenStreetMap route tracker, and live fri
 
 **Requirements:** Android 8.0+ (API 26+)
 
-1. On your Android phone, open **[Latest Release](https://github.com/himanshukesarwani-dev/traillog-android/releases/latest)** (or tap the direct download link: **[Download TrailLog.apk](https://github.com/himanshukesarwani-dev/traillog-android/releases/latest/download/TrailLog.apk)**).
-2. Open the downloaded **`TrailLog.apk`** from your browser downloads or **Files** app.
+1. On your Android phone, open **[Latest Release](https://github.com/himanshukesarwani-dev/walk-karo-doston/releases/latest)** (or tap the direct download link: **[Download WalkKaroDoston.apk](https://github.com/himanshukesarwani-dev/walk-karo-doston/releases/latest/download/WalkKaroDoston.apk)**).
+2. Open the downloaded **`WalkKaroDoston.apk`** from your browser downloads or **Files** app.
 3. If Android prompts **"Install unknown apps"**, tap **Settings → Allow from this source**, go back, and tap **Install**.
 4. Open **Walk Karo Doston** and tap the setup button at the top to grant the one-time background permissions:
    - **Physical activity**: reads the phone's hardware step counter (`Sensor.TYPE_STEP_COUNTER`)
@@ -20,7 +20,7 @@ Automatic pocket step counter, outdoor OpenStreetMap route tracker, and live fri
    - **Battery -> Unrestricted**: prevents Android from pausing step & walk detection when locked
 
 ### Updating Without Losing Data
-- Install any newer `TrailLog.apk` directly on top of the existing app (**do not uninstall first**). All daily step totals, GPS walk routes, and room memberships stay saved on your phone.
+- Install any newer `WalkKaroDoston.apk` directly on top of the existing app (**do not uninstall first**). All daily step totals, GPS walk routes, and room memberships stay saved on your phone.
 - You can also save/restore a portable backup anytime via **Settings → Export Backup** / **Restore Backup** (`.json`).
 
 ---

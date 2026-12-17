@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TrailLogAndroid"
+rootProject.name = "WalkKaroDoston"
 include(":app")

@@ -209,7 +209,7 @@ class TrackingAccuracyTest {
     fun universalQrInviteUrlExtractsCleanCode() {
         val group = SocialGroup(id = "1", name = "Morning Crew", inviteCode = "K9P4MX", memberCount = 1)
         val qrUrl = SupabaseSyncClient.buildQrPayload(group)
-        assertTrue(qrUrl.startsWith("https://himanshukesarwani-dev.github.io/traillog-android/join/?code="))
+        assertTrue(qrUrl.startsWith("https://himanshukesarwani-dev.github.io/walk-karo-doston/join/?code="))
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode(qrUrl))
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("traillog://join/k9p4mx"))
         assertEquals("K9P4MX", SupabaseSyncClient.extractInviteCode("k9p4mx"))

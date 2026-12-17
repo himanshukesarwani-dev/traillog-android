@@ -51,6 +51,10 @@
                 <data
                     android:scheme="https"
                     android:host="himanshukesarwani-dev.github.io"
+                    android:pathPrefix="/walk-karo-doston/join" />
+                <data
+                    android:scheme="https"
+                    android:host="himanshukesarwani-dev.github.io"
                     android:pathPrefix="/traillog-android/join" />
             </intent-filter>
             <intent-filter>
