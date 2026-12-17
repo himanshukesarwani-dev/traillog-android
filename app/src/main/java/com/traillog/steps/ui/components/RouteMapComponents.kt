@@ -79,6 +79,7 @@ import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RouteLapSummary
 import com.traillog.steps.data.RoutePoint
+import com.traillog.steps.data.WalkBreak
 import com.traillog.steps.data.WalkLap
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.theme.TrailPalette
@@ -270,6 +271,7 @@ fun WalkSessionItem(
     val lapSummary = remember(walk.id, walk.points.size) {
         RouteLapAnalyzer.analyze(walk.points)
     }
+    val breakMs = remember(walk.id, walk.breaks, walk.points.size) { walk.totalBreakMs }
 
     Column(
         modifier = modifier
@@ -349,10 +351,16 @@ fun WalkSessionItem(
                 } else {
                     ""
                 }
+                val breakSuffix = if (breakMs >= 60_000L) {
+                    " · ${formatDuration(breakMs)} break"
+                } else {
+                    ""
+                }
                 Text(
-                    text = "$roundPrefix%.2f km · %s · %s".format(
+                    text = "$roundPrefix%.2f km · %s%s · %s".format(
                         km,
                         formatDuration(walk.durationMs, durationMin),
+                        breakSuffix,
                         formatTimeRange(walk.startTimeMs, walk.endTimeMs)
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -393,6 +401,13 @@ fun RouteDetailDialog(
     val lapSummary = remember(walk.id, walk.points.size) {
         RouteLapAnalyzer.analyze(walk.points)
     }
+    val effectiveBreaks = remember(walk.id, walk.breaks, walk.points.size) {
+        walk.effectiveBreaks
+    }
+    val totalBreakMs = remember(walk.id, effectiveBreaks, walk.elapsedSpanMs) {
+        walk.totalBreakMs
+    }
+    var breakDetailsExpanded by remember(walk.id) { mutableStateOf(false) }
     // 0 means "All rounds"; > 0 highlights that specific round number
     var selectedLapNumber by remember(walk.id) { mutableIntStateOf(0) }
     var recenterTrigger by remember(walk.id) { mutableIntStateOf(0) }
@@ -512,6 +527,7 @@ fun RouteDetailDialog(
                     OsmRouteMapView(
                         points = walk.points,
                         lapSummary = lapSummary,
+                        breaks = effectiveBreaks,
                         selectedLapNumber = activeLapFilter,
                         recenterTrigger = recenterTrigger,
                         interactive = true,
@@ -636,8 +652,16 @@ fun RouteDetailDialog(
                 ) {
                     MinimalMetric("%.2f km".format(km), "Distance")
                     MinimalMetric(
-                        formatDuration(walk.durationMs, max(1, (walk.durationMs / 60_000L).toInt())),
-                        "Walk time"
+                        value = formatDuration(walk.durationMs, max(1, (walk.durationMs / 60_000L).toInt())),
+                        label = if (totalBreakMs >= 60_000L) "Walk time (active)" else "Walk time",
+                        modifier = if (effectiveBreaks.isNotEmpty()) {
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { breakDetailsExpanded = !breakDetailsExpanded }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        } else {
+                            Modifier
+                        }
                     )
                     MinimalMetric(nf.format(walk.steps), "Steps")
                 }
@@ -652,6 +676,83 @@ fun RouteDetailDialog(
                     }
                     MinimalMetric(if (lapSummary.completedRounds >= 1) paceText else (if (speedKmh > 0.0) "%.1f km/h".format(speedKmh) else "--"), if (lapSummary.completedRounds >= 1) "Avg pace" else "Avg speed")
                     MinimalMetric("${walk.points.size} pts", "GPS trace")
+                }
+                if (effectiveBreaks.isNotEmpty()) {
+                    val breakColor = if (TrailPalette.isDark) Color(0xFFE09F5A) else Color(0xFFB86B22)
+                    val breakTitle = if (effectiveBreaks.size == 1) {
+                        "Break time · ${formatDuration(totalBreakMs)} not counted"
+                    } else {
+                        "${effectiveBreaks.size} breaks · ${formatDuration(totalBreakMs)} not counted"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(TrailPalette.StoneSurface)
+                            .clickable { breakDetailsExpanded = !breakDetailsExpanded }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(breakColor)
+                                )
+                                Text(
+                                    text = breakTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TrailPalette.InkPrimary
+                                )
+                            }
+                            Text(
+                                text = if (breakDetailsExpanded) "Hide" else "Details",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TrailPalette.Vermilion
+                            )
+                        }
+                        if (breakDetailsExpanded) {
+                            HorizontalDivider(color = TrailPalette.RuleLine)
+                            effectiveBreaks.forEachIndexed { idx, brk ->
+                                val breakDur = formatDuration(brk.durationMs, fallbackMin = 1)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (effectiveBreaks.size == 1) {
+                                            "Break · ${formatTimeRange(brk.startTimeMs, brk.endTimeMs)}"
+                                        } else {
+                                            "Break ${idx + 1} · ${formatTimeRange(brk.startTimeMs, brk.endTimeMs)}"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TrailPalette.InkSecondary
+                                    )
+                                    Text(
+                                        text = "$breakDur break time",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = breakColor
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Walked ${formatDuration(walk.durationMs)} + ${formatDuration(totalBreakMs)} break = ${formatDuration(walk.elapsedSpanMs)} span",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TrailPalette.InkSecondary
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -757,8 +858,12 @@ fun DayWalksSheet(
 }
 
 @Composable
-private fun MinimalMetric(value: String, label: String) {
-    Column {
+private fun MinimalMetric(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
         Text(
             text = value,
             style = MaterialTheme.typography.headlineSmall,
@@ -899,6 +1004,7 @@ private fun fitMapViewToGeoPoints(
 fun OsmRouteMapView(
     points: List<RoutePoint>,
     lapSummary: RouteLapSummary? = null,
+    breaks: List<WalkBreak> = emptyList(),
     selectedLapNumber: Int? = null,
     recenterTrigger: Int = 0,
     interactive: Boolean = true,
@@ -1013,6 +1119,30 @@ fun OsmRouteMapView(
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     }
                 )
+
+                val breakHex = if (isDark) "#E09F5A" else "#B86B22"
+                val breakSizePx = (12 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(20)
+                val breakStrokePx = (2.5f * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(3)
+                val breakIcon = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setSize(breakSizePx, breakSizePx)
+                    setColor(AndroidColor.parseColor(breakHex))
+                    setStroke(breakStrokePx, AndroidColor.parseColor(casingHex))
+                }
+                for (brk in breaks) {
+                    val bLat = brk.lat ?: continue
+                    val bLng = brk.lng ?: continue
+                    val breakDur = formatDuration(brk.durationMs, fallbackMin = 1)
+                    view.overlays.add(
+                        Marker(view).apply {
+                            position = GeoPoint(bLat, bLng)
+                            title = "Break time · $breakDur"
+                            snippet = "${formatTimeRange(brk.startTimeMs, brk.endTimeMs)} · Not counted in walk time"
+                            icon = breakIcon
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        }
+                    )
+                }
 
                 val shouldFitBounds = !interactive || !hasFittedBounds || recenterTrigger != lastRecenterTrigger
                 if (shouldFitBounds) {

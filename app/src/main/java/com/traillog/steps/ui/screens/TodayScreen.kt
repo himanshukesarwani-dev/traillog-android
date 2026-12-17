@@ -67,7 +67,12 @@ fun TodayScreen(
         if (liveWalk.isRecording && liveWalk.resumingWalkId > 0L) liveWalk.distanceMeters else 0.0
     val visibleTodayWalks = todayWalks.filter { !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
     val displayKm = if (mappedMetersToday > 0.0) mappedMetersToday / 1000.0 else (todaySteps * 0.74) / 1000.0
-    val walkMinutes = todayWalks.sumOf { max(1, (it.durationMs / 60_000L).toInt()) }
+    val liveActiveMin = if (liveWalk.isRecording && liveWalk.distanceMeters >= 30.0) {
+        (liveWalk.activeDurationMs() / 60_000L).toInt()
+    } else {
+        0
+    }
+    val walkMinutes = visibleTodayWalks.sumOf { max(1, (it.durationMs / 60_000L).toInt()) } + liveActiveMin
 
     Column(
         modifier = modifier

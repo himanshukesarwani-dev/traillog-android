@@ -335,6 +335,22 @@ class StepRepository private constructor(context: Context) {
                         )
                     }
                 }
+                val breaksArr = obj.optJSONArray("breaks") ?: JSONArray()
+                val importedBreaks = buildList {
+                    for (j in 0 until breaksArr.length()) {
+                        val b = breaksArr.getJSONObject(j)
+                        val lat = b.optDouble("lat", Double.NaN).takeIf { !it.isNaN() }
+                        val lng = b.optDouble("lng", Double.NaN).takeIf { !it.isNaN() }
+                        add(
+                            WalkBreak(
+                                startTimeMs = b.optLong("startTimeMs", startMs),
+                                endTimeMs = b.optLong("endTimeMs", startMs),
+                                lat = lat,
+                                lng = lng
+                            )
+                        )
+                    }
+                }
                 db.insertWalkSession(
                     WalkSession(
                         date = obj.optString("date"),
@@ -343,7 +359,8 @@ class StepRepository private constructor(context: Context) {
                         endTimeMs = endMs,
                         steps = obj.optInt("steps", 0),
                         distanceMeters = obj.optDouble("distanceMeters", 0.0),
-                        points = pts
+                        points = pts,
+                        breaks = importedBreaks
                     )
                 )
                 walkCount++
@@ -408,6 +425,17 @@ class StepRepository private constructor(context: Context) {
                         }
                     )
                 }
+                val brks = JSONArray()
+                for (b in w.effectiveBreaks) {
+                    brks.put(
+                        JSONObject().apply {
+                            put("startTimeMs", b.startTimeMs)
+                            put("endTimeMs", b.endTimeMs)
+                            b.lat?.let { put("lat", it) }
+                            b.lng?.let { put("lng", it) }
+                        }
+                    )
+                }
                 walksArr.put(
                     JSONObject().apply {
                         put("id", w.id)
@@ -418,6 +446,7 @@ class StepRepository private constructor(context: Context) {
                         put("steps", w.steps)
                         put("distanceMeters", w.distanceMeters)
                         put("points", pts)
+                        put("breaks", brks)
                     }
                 )
             }

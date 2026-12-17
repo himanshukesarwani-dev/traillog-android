@@ -509,4 +509,75 @@ class TrackingAccuracyTest {
         assertEquals(pts.first(), sampled.first())
         assertEquals(pts.last(), sampled.last())
     }
+
+    @Test
+    fun walkWithFortyFiveWalkTwentyFiveBreakFortyFiveWalkCountsNinetyMinutes() {
+        val minMs = 60_000L
+        val t0 = 1_797_500_000_000L
+        val firstEnd = t0 + 45 * minMs
+        val secondStart = firstEnd + 25 * minMs
+        val secondEnd = secondStart + 45 * minMs
+
+        val seg1Pts = (0..45 step 5).map { m ->
+            RoutePoint(12.9750 + m * 0.0005, 77.5910, t0 + m * minMs, 5f)
+        }
+        val firstWalk = WalkSession(
+            id = 7L,
+            date = "2026-12-17",
+            title = "Morning Walk",
+            startTimeMs = t0,
+            endTimeMs = firstEnd,
+            steps = 4500,
+            distanceMeters = 3300.0,
+            points = seg1Pts
+        )
+        val mergedBreaks = AutoWalkTracker.mergeResumedWalkBreaks(firstWalk, secondStart)
+        val seg2Pts = (0..45 step 5).map { m ->
+            RoutePoint(seg1Pts.last().lat + 0.0001 + m * 0.0005, 77.5910, secondStart + m * minMs, 5f)
+        }
+        val fullWalk = firstWalk.copy(
+            endTimeMs = secondEnd,
+            steps = 9000,
+            distanceMeters = 6600.0,
+            points = seg1Pts + seg2Pts,
+            breaks = mergedBreaks
+        )
+
+        assertEquals(1, fullWalk.effectiveBreaks.size)
+        assertEquals(25 * minMs, fullWalk.totalBreakMs)
+        assertEquals(115 * minMs, fullWalk.elapsedSpanMs)
+        assertEquals(90 * minMs, fullWalk.durationMs)
+        assertEquals(seg1Pts.last().lat, fullWalk.effectiveBreaks.first().lat!!, 1e-6)
+    }
+
+    @Test
+    fun stationaryPointGapFallbackDetectsBreakWithoutExplicitList() {
+        val minMs = 60_000L
+        val t0 = 1_797_500_000_000L
+        val tBreakStart = t0 + 30 * minMs
+        val tBreakEnd = tBreakStart + 20 * minMs
+        val tEnd = tBreakEnd + 30 * minMs
+        val seg1 = (0..30 step 5).map { m ->
+            RoutePoint(12.9750 + m * 0.0005, 77.5910, t0 + m * minMs, 5f)
+        }
+        val seg2 = (0..30 step 5).map { m ->
+            RoutePoint(seg1.last().lat + 0.0001 + m * 0.0005, 77.5910, tBreakEnd + m * minMs, 5f)
+        }
+        val pts = seg1 + seg2
+        val walk = WalkSession(
+            id = 9L,
+            date = "2026-12-17",
+            title = "Evening Walk",
+            startTimeMs = t0,
+            endTimeMs = tEnd,
+            steps = 6000,
+            distanceMeters = 4500.0,
+            points = pts,
+            breaks = emptyList()
+        )
+
+        assertEquals(1, walk.effectiveBreaks.size)
+        assertEquals(20 * minMs, walk.totalBreakMs)
+        assertEquals(60 * minMs, walk.durationMs)
+    }
 }

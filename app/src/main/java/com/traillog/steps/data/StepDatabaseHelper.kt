@@ -29,6 +29,11 @@ class StepDatabaseHelper(context: Context) :
         if (oldVersion < 2) {
             createWalksTable(db)
         }
+        if (oldVersion < 3) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_WALKS ADD COLUMN $COL_WALK_BREAKS TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
     }
 
     private fun createWalksTable(db: SQLiteDatabase) {
@@ -42,7 +47,8 @@ class StepDatabaseHelper(context: Context) :
                 $COL_WALK_END INTEGER NOT NULL,
                 $COL_STEPS INTEGER NOT NULL DEFAULT 0,
                 $COL_WALK_DISTANCE REAL NOT NULL DEFAULT 0,
-                $COL_WALK_POINTS TEXT NOT NULL DEFAULT '[]'
+                $COL_WALK_POINTS TEXT NOT NULL DEFAULT '[]',
+                $COL_WALK_BREAKS TEXT NOT NULL DEFAULT '[]'
             )
             """.trimIndent()
         )
@@ -185,6 +191,7 @@ class StepDatabaseHelper(context: Context) :
             put(COL_STEPS, session.steps)
             put(COL_WALK_DISTANCE, session.distanceMeters)
             put(COL_WALK_POINTS, encodePoints(session.points))
+            put(COL_WALK_BREAKS, encodeBreaks(session.effectiveBreaks))
         }
     }
 
@@ -200,7 +207,8 @@ class StepDatabaseHelper(context: Context) :
                 COL_WALK_END,
                 COL_STEPS,
                 COL_WALK_DISTANCE,
-                COL_WALK_POINTS
+                COL_WALK_POINTS,
+                COL_WALK_BREAKS
             ),
             null,
             null,
@@ -218,7 +226,8 @@ class StepDatabaseHelper(context: Context) :
                         endTimeMs = cursor.getLong(4),
                         steps = cursor.getInt(5),
                         distanceMeters = cursor.getDouble(6),
-                        points = decodePoints(cursor.getString(7))
+                        points = decodePoints(cursor.getString(7)),
+                        breaks = decodeBreaks(cursor.getString(8))
                     )
                 )
             }
@@ -308,9 +317,46 @@ class StepDatabaseHelper(context: Context) :
         return out
     }
 
+    private fun encodeBreaks(breaks: List<WalkBreak>): String {
+        val arr = JSONArray()
+        for (b in breaks) {
+            arr.put(
+                JSONArray().apply {
+                    put(b.startTimeMs)
+                    put(b.endTimeMs)
+                    put(b.lat ?: Double.NaN)
+                    put(b.lng ?: Double.NaN)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeBreaks(raw: String?): List<WalkBreak> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val out = mutableListOf<WalkBreak>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONArray(i)
+                val lat = item.optDouble(2, Double.NaN).takeIf { !it.isNaN() }
+                val lng = item.optDouble(3, Double.NaN).takeIf { !it.isNaN() }
+                out.add(
+                    WalkBreak(
+                        startTimeMs = item.getLong(0),
+                        endTimeMs = item.getLong(1),
+                        lat = lat,
+                        lng = lng
+                    )
+                )
+            }
+        }
+        return out
+    }
+
     companion object {
         private const val DB_NAME = "traillog_steps.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         private const val TABLE_ENTRIES = "daily_entries"
         private const val TABLE_WALKS = "walk_sessions"
         private const val COL_DATE = "date"
@@ -324,5 +370,6 @@ class StepDatabaseHelper(context: Context) :
         private const val COL_WALK_END = "end_time_ms"
         private const val COL_WALK_DISTANCE = "distance_meters"
         private const val COL_WALK_POINTS = "points_json"
+        private const val COL_WALK_BREAKS = "breaks_json"
     }
 }

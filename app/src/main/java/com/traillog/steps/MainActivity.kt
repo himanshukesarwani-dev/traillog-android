@@ -589,7 +589,8 @@ private fun TrailLogRoot(
             endTimeMs = endMs,
             steps = liveWalk.steps,
             distanceMeters = liveWalk.distanceMeters,
-            points = liveWalk.points
+            points = liveWalk.points,
+            breaks = liveWalk.breaks
         )
         RouteDetailDialog(
             walk = liveSession,

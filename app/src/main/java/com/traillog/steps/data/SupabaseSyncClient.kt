@@ -416,6 +416,7 @@ class SupabaseSyncClient {
                         steps = walk.steps,
                         distanceMeters = walk.distanceMeters,
                         points = walk.points,
+                        breaks = walk.effectiveBreaks,
                         isLive = false
                     )
                 )
@@ -449,6 +450,7 @@ class SupabaseSyncClient {
                         steps = liveWalk.steps,
                         distanceMeters = liveWalk.distanceMeters,
                         points = liveWalk.points,
+                        breaks = liveWalk.breaks,
                         isLive = true
                     )
                 )

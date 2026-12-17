@@ -17,6 +17,7 @@ import com.google.android.gms.location.Priority
 import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.StepRepository
+import com.traillog.steps.data.WalkBreak
 import com.traillog.steps.data.WalkSession
 import java.time.Instant
 import java.time.LocalDate
@@ -50,6 +51,7 @@ class AutoWalkTracker(
     private var stepsAtLastPoint: Int = 0
     private var walkDistanceMeters: Double = 0.0
     private val walkPoints = mutableListOf<RoutePoint>()
+    private val activeWalkBreaks = mutableListOf<WalkBreak>()
     private var isRecording = false
     private var locationActive = false
     private var highSpeedStrikes = 0
@@ -169,7 +171,8 @@ class AutoWalkTracker(
                 endTimeMs = endMs,
                 steps = walkSteps,
                 distanceMeters = walkDistanceMeters,
-                points = walkPoints.toList()
+                points = walkPoints.toList(),
+                breaks = activeWalkBreaks.toList()
             )
             repository.saveWalkSession(session)
         }
@@ -184,6 +187,7 @@ class AutoWalkTracker(
         stepsAtLastPoint = 0
         walkDistanceMeters = 0.0
         walkPoints.clear()
+        activeWalkBreaks.clear()
         recentBursts.clear()
         repository.updateLiveWalk(LiveWalkSnapshot())
         onStateUpdated()
@@ -207,6 +211,7 @@ class AutoWalkTracker(
         stepsAtLastPoint = initialSteps
         walkDistanceMeters = 0.0
         walkPoints.clear()
+        activeWalkBreaks.clear()
 
         acquireWakeLock()
         startLocationUpdates()
@@ -401,6 +406,7 @@ class AutoWalkTracker(
         if (repository.wasInVehicleAfter(previous.endTimeMs)) return
         if (!isSameParkContinuation(previous, activeWalkDate, walkStartTimeMs, lat, lng)) return
 
+        val resumedBreaks = mergeResumedWalkBreaks(previous, walkStartTimeMs)
         activeSessionId = previous.id
         activeWalkTitle = previous.title
         walkStartTimeMs = previous.startTimeMs
@@ -408,6 +414,8 @@ class AutoWalkTracker(
         walkSteps += previous.steps
         walkDistanceMeters = previous.distanceMeters
         walkPoints.addAll(previous.points)
+        activeWalkBreaks.clear()
+        activeWalkBreaks.addAll(resumedBreaks)
         justResumedFromBreak = true
     }
 
@@ -419,7 +427,8 @@ class AutoWalkTracker(
                 startTimeMs = walkStartTimeMs,
                 steps = walkSteps,
                 distanceMeters = walkDistanceMeters,
-                points = walkPoints.toList()
+                points = walkPoints.toList(),
+                breaks = activeWalkBreaks.toList()
             )
         )
     }
@@ -489,9 +498,30 @@ class AutoWalkTracker(
         private const val COMPACT_DISPLACEMENT_M = 22.0
         private const val COMPACT_MIN_METERS_PER_STEP = 0.08
         private const val MAX_PARK_BREAK_MS = 45 * 60_000L
+        private const val MIN_RECORDED_BREAK_MS = 60_000L
         private const val MAX_PARK_BOUNDARY_DIST_M = 200.0
         private const val MAX_BREAK_RESUME_DRIFT_M = 350.0
         private const val WAKE_LOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L
+
+        internal fun mergeResumedWalkBreaks(
+            previous: WalkSession,
+            resumedStartMs: Long
+        ): List<WalkBreak> {
+            val out = previous.effectiveBreaks.toMutableList()
+            val gapMs = resumedStartMs - previous.endTimeMs
+            if (gapMs >= MIN_RECORDED_BREAK_MS) {
+                val anchor = previous.points.lastOrNull()
+                out.add(
+                    WalkBreak(
+                        startTimeMs = previous.endTimeMs,
+                        endTimeMs = resumedStartMs,
+                        lat = anchor?.lat,
+                        lng = anchor?.lng
+                    )
+                )
+            }
+            return out
+        }
 
         internal fun isSameParkContinuation(
             previous: WalkSession,
