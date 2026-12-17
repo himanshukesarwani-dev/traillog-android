@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -455,6 +456,7 @@ fun RouteDetailDialog(
     canDelete: Boolean = true,
     subtitleOverride: String? = null
 ) {
+    val context = LocalContext.current
     val nf = NumberFormat.getIntegerInstance()
     var confirmDelete by remember { mutableStateOf(false) }
     val lapSummary = remember(walk.id, walk.points.size) {
@@ -510,6 +512,13 @@ fun RouteDetailDialog(
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isLive) TrailPalette.Vermilion else TrailPalette.InkSecondary
+                    )
+                }
+                IconButton(onClick = { renderAndShareWalkCard(context, walk, lapSummary) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share walk card",
+                        tint = TrailPalette.InkPrimary
                     )
                 }
                 if (!isLive && canDelete) {

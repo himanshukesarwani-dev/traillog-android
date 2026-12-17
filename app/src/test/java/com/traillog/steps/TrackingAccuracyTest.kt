@@ -733,4 +733,36 @@ class TrackingAccuracyTest {
         assertEquals("Himanshu", hydrated[1].displayName)
         assertEquals(5_540, hydrated[1].totalSteps)
     }
+
+    @Test
+    fun monthBriefSummaryAndAxisScalingComputeLastMonthStatsCleanly() {
+        val today = LocalDate.of(2026, 12, 17)
+        val nov = java.time.YearMonth.of(2026, 11)
+        val entries = (1..30).associate { d ->
+            val dateKey = nov.atDay(d).toString()
+            dateKey to DailyStepEntry(
+                date = dateKey,
+                steps = if (d % 2 == 0) 9_000 else 5_000,
+                note = "",
+                tag = WalkTag.NONE,
+                updatedAt = ""
+            )
+        }
+        val summary = com.traillog.steps.ui.screens.computeMonthBriefSummary(
+            month = nov,
+            entryMap = entries,
+            walksByDate = emptyMap(),
+            dailyGoal = 8_000,
+            today = today
+        )
+        assertEquals(30, summary.elapsedDays)
+        assertEquals(15, summary.goalsHit)
+        assertEquals(210_000, summary.totalSteps)
+        assertEquals(7_000, summary.dailyAvg)
+
+        assertEquals(8_000, com.traillog.steps.ui.screens.niceAxisMax(8_000))
+        assertEquals(12_000, com.traillog.steps.ui.screens.niceAxisMax(11_200))
+        assertEquals("9k", com.traillog.steps.ui.screens.formatAxisStepLabel(9_000))
+        assertEquals("7.5k", com.traillog.steps.ui.screens.formatAxisStepLabel(7_500))
+    }
 }

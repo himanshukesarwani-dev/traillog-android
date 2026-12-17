@@ -1,7 +1,9 @@
 package com.traillog.steps.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +79,7 @@ import com.traillog.steps.ui.theme.TrailPalette
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CompeteScreen(
     cloudConfig: CloudConfig,
@@ -378,14 +382,16 @@ fun CompeteScreen(
             }
         }
 
-        HorizontalPager(
-            state = roomPagerState,
-            beyondViewportPageCount = 1,
-            pageSpacing = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) { pageIdx ->
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+            HorizontalPager(
+                state = roomPagerState,
+                userScrollEnabled = groups.size > 1,
+                beyondViewportPageCount = 1,
+                pageSpacing = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) { pageIdx ->
             val group = groups[pageIdx]
             val pageRows = leaderboardsByGroup[group.id]
                 ?: if (selectedGroup?.id == group.id) leaderboard else emptyList()
@@ -666,6 +672,7 @@ fun CompeteScreen(
                         HorizontalDivider(color = TrailPalette.RuleLine.copy(alpha = 0.65f))
                     }
                 }
+            }
             }
         }
     }

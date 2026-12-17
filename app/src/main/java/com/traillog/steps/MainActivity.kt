@@ -364,6 +364,9 @@ private fun TrailLogRoot(
     val todayKey = todayDate.toString()
     val todayEntry = entries.firstOrNull { it.date == todayKey }
     val todayWalks = remember(walks, todayKey) { walks.filter { it.date == todayKey } }
+    val weeklySummaries = remember(entries, walks, dailyGoal) {
+        viewModel.buildWeeklySummaries(entries, walks, dailyGoal)
+    }
     val overallAnalytics = remember(entries, walks, dailyGoal) {
         viewModel.buildOverallAnalytics(entries, walks, dailyGoal)
     }
@@ -539,6 +542,7 @@ private fun TrailLogRoot(
                 1 -> OverviewScreen(
                     entries = entries,
                     walks = walks,
+                    weeks = weeklySummaries,
                     analytics = overallAnalytics,
                     dailyGoal = dailyGoal,
                     onOpenDay = { dateKey, label ->
