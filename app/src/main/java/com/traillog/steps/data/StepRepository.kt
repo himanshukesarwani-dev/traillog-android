@@ -2,6 +2,7 @@ package com.traillog.steps.data
 
 import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings
 import com.traillog.steps.widget.TrailLogWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,19 +99,38 @@ class StepRepository private constructor(context: Context) {
             val today = LocalDate.now().toString()
             val lastVal = prefs.getFloat(KEY_LAST_SENSOR, -1f)
             val savedBootEpoch = prefs.getLong(KEY_BOOT_EPOCH_MS, -1L)
-            val currentBootEpoch = nowMs - SystemClock.elapsedRealtime()
+            val savedBootCount = prefs.getInt(KEY_LAST_BOOT_COUNT, -1)
+            val savedElapsedMs = prefs.getLong(KEY_LAST_ELAPSED_MS, -1L)
+            val currentElapsedMs = SystemClock.elapsedRealtime()
+            val currentBootEpoch = nowMs - currentElapsedMs
+            val currentBootCount = runCatching {
+                Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+            }.getOrDefault(-1)
             val lastDate = prefs.getString(KEY_LAST_DATE, null)
+
+            // Use hardware BOOT_COUNT and monotonic elapsedRealtime so timezone/NTP clock adjustments
+            // can never spoof a device reboot and dump the full sensor total as ghost steps.
+            val rebootOverride: Boolean? = when {
+                savedBootCount >= 0 && currentBootCount >= 0 ->
+                    currentBootCount != savedBootCount || (savedElapsedMs > 0L && currentElapsedMs < savedElapsedMs)
+                savedElapsedMs > 0L ->
+                    currentElapsedMs < savedElapsedMs
+                else -> null
+            }
 
             val rawDelta = computeHardwareStepDelta(
                 totalStepsSinceBoot = totalStepsSinceBoot,
                 lastRecordedSensor = lastVal,
                 currentBootEpochMs = currentBootEpoch,
-                savedBootEpochMs = savedBootEpoch
+                savedBootEpochMs = savedBootEpoch,
+                rebootDetectedOverride = rebootOverride
             )
 
             prefs.edit()
                 .putFloat(KEY_LAST_SENSOR, totalStepsSinceBoot)
                 .putLong(KEY_BOOT_EPOCH_MS, currentBootEpoch)
+                .putInt(KEY_LAST_BOOT_COUNT, currentBootCount)
+                .putLong(KEY_LAST_ELAPSED_MS, currentElapsedMs)
                 .putString(KEY_LAST_DATE, today)
                 .apply()
 
@@ -140,12 +160,18 @@ class StepRepository private constructor(context: Context) {
         scheduleRealtimePush()
     }
 
-    fun recordHardwareSensorReading(totalStepsSinceBoot: Float): Int {
+    /**
+     * Reconciles a hardware counter snapshot when WorkManager runs in the background.
+     * Drops sub-walk ambient bumps (< 25 steps) if the live foreground service was absent so
+     * unfiltered desk/pocket chatter never leaks into daily totals every 15 minutes.
+     */
+    fun reconcileBackgroundHardwareReading(totalStepsSinceBoot: Float): Int {
         val addedDelta = consumeRawHardwareDelta(totalStepsSinceBoot)
-        if (addedDelta > 0) {
+        if (addedDelta >= BACKGROUND_RECOVERY_MIN_STEPS) {
             commitVerifiedSteps(addedDelta)
+            return addedDelta
         }
-        return addedDelta
+        return 0
     }
 
     fun pushCurrentSnapshotAsync() {
@@ -503,6 +529,8 @@ class StepRepository private constructor(context: Context) {
         private const val PREFS_NAME = "traillog_prefs"
         private const val KEY_LAST_SENSOR = "last_sensor_value"
         private const val KEY_BOOT_EPOCH_MS = "last_boot_epoch_ms"
+        private const val KEY_LAST_BOOT_COUNT = "last_boot_count"
+        private const val KEY_LAST_ELAPSED_MS = "last_elapsed_ms"
         private const val KEY_LAST_DATE = "last_sensor_date"
         private const val KEY_DAILY_GOAL = "daily_goal"
         private const val KEY_TRACKING_ENABLED = "tracking_enabled"
@@ -517,20 +545,24 @@ class StepRepository private constructor(context: Context) {
         private const val REALTIME_PUSH_MIN_INTERVAL_MS = 3_000L
         private const val REALTIME_ROUTE_PUSH_INTERVAL_MS = 10_000L
         private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
-        private const val VEHICLE_STALE_TIMEOUT_MS = 3 * 60_000L
+        private const val VEHICLE_STALE_TIMEOUT_MS = 5 * 60_000L
         private const val CROSS_DAY_SANITY_CAP = 50_000
+        private const val BACKGROUND_RECOVERY_MIN_STEPS = 25
 
         internal fun computeHardwareStepDelta(
             totalStepsSinceBoot: Float,
             lastRecordedSensor: Float,
             currentBootEpochMs: Long,
-            savedBootEpochMs: Long
+            savedBootEpochMs: Long,
+            rebootDetectedOverride: Boolean? = null
         ): Int {
             val currentInt = kotlin.math.round(totalStepsSinceBoot.toDouble()).toInt().coerceAtLeast(0)
             if (lastRecordedSensor < 0f) return 0
             val lastInt = kotlin.math.round(lastRecordedSensor.toDouble()).toInt().coerceAtLeast(0)
-            val rebooted = savedBootEpochMs > 0L &&
-                kotlin.math.abs(currentBootEpochMs - savedBootEpochMs) > BOOT_DRIFT_TOLERANCE_MS
+            val rebooted = rebootDetectedOverride ?: (
+                savedBootEpochMs > 0L &&
+                    kotlin.math.abs(currentBootEpochMs - savedBootEpochMs) > BOOT_DRIFT_TOLERANCE_MS
+                )
             return when {
                 rebooted -> currentInt
                 currentInt >= lastInt -> currentInt - lastInt

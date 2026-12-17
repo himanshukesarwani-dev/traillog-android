@@ -793,4 +793,115 @@ class TrackingAccuracyTest {
             com.traillog.steps.ui.screens.classifyCalendarGoalTier(9_500, 8_000)
         )
     }
+
+    @Test
+    fun tenStepWalkAfterDeskPickupsCountsExactTenStepsWithinMaxTwelveCap() {
+        val filter = HumanStepFilter()
+        var uptimeMs = 500_000L
+        var wallMs = 1_797_700_000_000L
+        var committed = 0
+
+        // Simulate 4 scattered desk/pickup false triggers separated by >2s pauses
+        filter.onDetectorStep(uptimeMs, wallMs)
+        committed += filter.filterCounterDelta(2, wallMs, hasStepDetector = true)
+        uptimeMs += 2_200L; wallMs += 2_200L
+        filter.onDetectorStep(uptimeMs, wallMs)
+        committed += filter.filterCounterDelta(2, wallMs, hasStepDetector = true)
+        assertEquals(0, committed)
+
+        // Pause 2.1s, then take 10 genuine walking steps ~540ms apart
+        uptimeMs += 2_100L; wallMs += 2_100L
+        for (i in 0 until 10) {
+            uptimeMs += 540L; wallMs += 540L
+            filter.onDetectorStep(uptimeMs, wallMs)
+            committed += filter.filterCounterDelta(1, wallMs, hasStepDetector = true)
+        }
+        assertEquals(10, committed)
+    }
+
+    @Test
+    fun postWalkStillnessAndHardwareEchoAddZeroGhostSteps() {
+        val filter = HumanStepFilter()
+        var uptimeMs = 600_000L
+        var wallMs = 1_797_710_000_000L
+        var committed = 0
+
+        // Feed 40 Hz walking linear acceleration alongside 10 detector steps (2 Hz sinusoid)
+        for (step in 0 until 10) {
+            for (tick in 0 until 20) {
+                uptimeMs += 25L; wallMs += 25L
+                val phase = (tick / 20.0) * Math.PI
+                val ay = (2.4 * sin(phase)).toFloat()
+                filter.onImuSample(0.2f, ay, 0.1f, isLinear = true, sensorTimestampMs = uptimeMs, nowMs = wallMs)
+            }
+            filter.onDetectorStep(uptimeMs, wallMs)
+            committed += filter.filterCounterDelta(1, wallMs, hasStepDetector = true)
+        }
+        assertEquals(10, committed)
+
+        // User stops walking: 1.4 seconds of stationary 40 Hz IMU noise
+        for (tick in 0 until 56) {
+            uptimeMs += 25L; wallMs += 25L
+            filter.onImuSample(0.05f, 0.08f, -0.04f, isLinear = true, sensorTimestampMs = uptimeMs, nowMs = wallMs)
+        }
+
+        // Hardware pedometer emits +4 trailing ghost counts while user is stationary -> 0 committed!
+        committed += filter.filterCounterDelta(4, wallMs, hasStepDetector = true)
+        assertEquals(10, committed)
+    }
+
+    @Test
+    fun highFrequencyScooterOrHandShakeChatterRejectsAllSteps() {
+        val filter = HumanStepFilter()
+        var uptimeMs = 700_000L
+        var wallMs = 1_797_720_000_000L
+        var committed = 0
+
+        // Feed 1.6s of 40 Hz high-frequency vibration (alternating +/-4.5 m/s^2 every 25ms = 20 Hz chatter)
+        for (tick in 0 until 64) {
+            uptimeMs += 25L; wallMs += 25L
+            val sign = if (tick % 2 == 0) 1f else -1f
+            filter.onImuSample(sign * 3.2f, sign * 4.5f, sign * 2.1f, isLinear = true, sensorTimestampMs = uptimeMs, nowMs = wallMs)
+            if (tick % 20 == 19) {
+                filter.onDetectorStep(uptimeMs, wallMs)
+                committed += filter.filterCounterDelta(2, wallMs, hasStepDetector = true)
+            }
+        }
+        assertTrue(filter.isMotionChatterActive())
+        assertEquals(0, committed)
+    }
+
+    @Test
+    fun clockShiftWithoutRebootDoesNotDuplicateFullHardwareTotal() {
+        val savedBootMs = 1_700_000_000_000L
+        val shiftedClockBootMs = savedBootMs + 3_600_000L
+        val delta = StepRepository.computeHardwareStepDelta(
+            totalStepsSinceBoot = 25_012f,
+            lastRecordedSensor = 25_000f,
+            currentBootEpochMs = shiftedClockBootMs,
+            savedBootEpochMs = savedBootMs,
+            rebootDetectedOverride = false
+        )
+        assertEquals(12, delta)
+    }
+
+    @Test
+    fun imuCadenceVerifiesBatchedStepsWhenStepDetectorIsThrottled() {
+        val filter = HumanStepFilter()
+        var uptimeMs = 800_000L
+        var wallMs = 1_797_730_000_000L
+
+        // Feed 10 smooth walking steps on linear accelerometer with zero TYPE_STEP_DETECTOR pulses
+        for (step in 0 until 10) {
+            for (tick in 0 until 20) {
+                uptimeMs += 25L; wallMs += 25L
+                val phase = (tick / 20.0) * 2.0 * Math.PI
+                val ay = (2.2 * sin(phase)).toFloat()
+                filter.onImuSample(0.15f, ay, 0.1f, isLinear = true, sensorTimestampMs = uptimeMs, nowMs = wallMs)
+            }
+        }
+
+        val committed = filter.filterCounterDelta(10, wallMs, hasStepDetector = true)
+        assertEquals(10, committed)
+    }
 }

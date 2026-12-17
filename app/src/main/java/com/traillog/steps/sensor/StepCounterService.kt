@@ -19,7 +19,9 @@ import android.hardware.TriggerEvent
 import android.hardware.TriggerEventListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -49,14 +51,21 @@ class StepCounterService : Service(), SensorEventListener {
     private val accelerometerFallback = AccelerometerStepDetector(stepFilter)
     private var stepCounterSensor: Sensor? = null
     private var stepDetectorSensor: Sensor? = null
+    private var linearAccelSensor: Sensor? = null
     private var accelerometerSensor: Sensor? = null
     private var significantMotionSensor: Sensor? = null
     private var isForegroundActive = false
     private var transitionsRegistered = false
     private var activityUpdatesActive = false
     private var sensorsRegistered = false
+    private var imuRegistered = false
     private var detectorFlushCounter = 0
     private var lastVehicleProbeMs = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val imuIdleStopRunnable = Runnable {
+        unregisterImuVerification()
+        stepFilter.onMotionStopped()
+    }
 
     private val significantMotionListener = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
@@ -73,15 +82,15 @@ class StepCounterService : Service(), SensorEventListener {
 
     override fun onCreate() {
         super.onCreate()
+        isServiceRunning = true
         repository = StepRepository.getInstance(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         stepCounterSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
-        if (stepCounterSensor == null && stepDetectorSensor == null) {
-            accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        }
+        linearAccelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         significantMotionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
         walkTracker = AutoWalkTracker(
             context = this,
@@ -192,12 +201,35 @@ class StepCounterService : Service(), SensorEventListener {
         }
         if (stepCounterSensor == null && stepDetectorSensor == null) {
             accelerometerSensor?.let { accel ->
-                if (sensorManager.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI)) {
+                if (sensorManager.registerListener(this, accel, 25_000)) {
                     anyRegistered = true
                 }
             }
         }
         sensorsRegistered = anyRegistered
+    }
+
+    private fun activateImuVerification() {
+        if (stepCounterSensor == null && stepDetectorSensor == null) return
+        val imuSensor = linearAccelSensor ?: accelerometerSensor ?: return
+        if (!imuRegistered) {
+            // 40 Hz (25 ms) sampling only while active steps arrive: near-zero battery when idle
+            if (sensorManager.registerListener(this, imuSensor, 25_000)) {
+                imuRegistered = true
+            }
+        }
+        mainHandler.removeCallbacks(imuIdleStopRunnable)
+        mainHandler.postDelayed(imuIdleStopRunnable, IMU_IDLE_TIMEOUT_MS)
+    }
+
+    private fun unregisterImuVerification() {
+        mainHandler.removeCallbacks(imuIdleStopRunnable)
+        if (!imuRegistered) return
+        val imuSensor = linearAccelSensor ?: accelerometerSensor
+        if (imuSensor != null) {
+            runCatching { sensorManager.unregisterListener(this, imuSensor) }
+        }
+        imuRegistered = false
     }
 
     private fun flushHardwareStepCounter() {
@@ -334,6 +366,9 @@ class StepCounterService : Service(), SensorEventListener {
                 val totalSinceBoot = event.values.firstOrNull() ?: return
                 val nowMs = System.currentTimeMillis()
                 val rawDelta = repository.consumeRawHardwareDelta(totalSinceBoot)
+                if (rawDelta > 0) {
+                    activateImuVerification()
+                }
                 if (repository.isInVehicle(nowMs)) {
                     stepFilter.resetAll()
                     updateNotification(currentTodaySteps())
@@ -347,18 +382,25 @@ class StepCounterService : Service(), SensorEventListener {
                 if (verifiedDelta > 0) {
                     repository.commitVerifiedSteps(verifiedDelta)
                     walkTracker.onStepDelta(verifiedDelta)
+                } else if (rawDelta >= 6 && stepFilter.recentStepsPerSecond(nowMs) >= 0.6) {
+                    startActivityUpdates()
                 }
                 updateNotification(currentTodaySteps())
             }
             Sensor.TYPE_STEP_DETECTOR -> {
                 val nowMs = System.currentTimeMillis()
                 val stepTimestampMs = event.timestamp / 1_000_000L
+                activateImuVerification()
                 val gaitOk = stepFilter.onDetectorStep(stepTimestampMs, nowMs)
                 if (repository.isInVehicle(nowMs)) {
                     if (gaitOk) {
                         probeVehicleExitOnRhythmicWalk(nowMs)
                     }
                     return
+                }
+                if (stepFilter.recentStepsPerSecond(nowMs) >= 0.7) {
+                    startActivityUpdates()
+                    probeVehicleEntryIfFastMoving(nowMs, cadenceSps = stepFilter.recentStepsPerSecond(nowMs))
                 }
                 if (stepCounterSensor == null) {
                     val fallbackDelta = stepFilter.filterCounterDelta(
@@ -382,11 +424,36 @@ class StepCounterService : Service(), SensorEventListener {
                     }
                 }
             }
-            Sensor.TYPE_ACCELEROMETER -> {
-                if (stepCounterSensor != null || stepDetectorSensor != null) return
+            Sensor.TYPE_LINEAR_ACCELERATION -> {
                 if (event.values.size < 3) return
                 val nowMs = System.currentTimeMillis()
                 val sampleTsMs = event.timestamp / 1_000_000L
+                stepFilter.onImuSample(
+                    ax = event.values[0],
+                    ay = event.values[1],
+                    az = event.values[2],
+                    isLinear = true,
+                    sensorTimestampMs = sampleTsMs,
+                    nowMs = nowMs
+                )
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                if (event.values.size < 3) return
+                val nowMs = System.currentTimeMillis()
+                val sampleTsMs = event.timestamp / 1_000_000L
+                if (stepCounterSensor != null || stepDetectorSensor != null) {
+                    if (linearAccelSensor == null) {
+                        stepFilter.onImuSample(
+                            ax = event.values[0],
+                            ay = event.values[1],
+                            az = event.values[2],
+                            isLinear = false,
+                            sensorTimestampMs = sampleTsMs,
+                            nowMs = nowMs
+                        )
+                    }
+                    return
+                }
                 if (repository.isInVehicle(nowMs)) {
                     accelerometerFallback.reset()
                     return
@@ -405,6 +472,43 @@ class StepCounterService : Service(), SensorEventListener {
                 }
             }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun probeVehicleEntryIfFastMoving(nowMs: Long, cadenceSps: Double) {
+        if (nowMs - lastVehicleProbeMs < 8_000L || !hasLocationPermission()) return
+        // Only check vehicle speed if cadence is not high-frequency sprinting
+        if (cadenceSps >= 2.3) return
+        lastVehicleProbeMs = nowMs
+        val cached = runCatching {
+            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        }.getOrNull()
+        if (cached != null && nowMs - cached.time <= 12_000L && cached.hasSpeed() && cached.speed > 2.5f) {
+            markVehicleDetected(nowMs)
+            return
+        }
+        val gmsReady = runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+        if (gmsReady) {
+            runCatching {
+                fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                    val checkNow = System.currentTimeMillis()
+                    if (loc != null && checkNow - loc.time <= 12_000L && loc.hasSpeed() && loc.speed > 2.5f) {
+                        markVehicleDetected(checkNow)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun markVehicleDetected(nowMs: Long) {
+        repository.setInVehicle(true, nowMs)
+        stepFilter.resetAll()
+        accelerometerFallback.reset()
+        walkTracker.finishWalkIfActive()
+        startActivityUpdates()
+        updateNotification(currentTodaySteps())
     }
 
     @SuppressLint("MissingPermission")
@@ -443,6 +547,8 @@ class StepCounterService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
+        isServiceRunning = false
+        unregisterImuVerification()
         stopActivityUpdates()
         unregisterActivityTransitions()
         walkTracker.stop()
@@ -548,6 +654,11 @@ class StepCounterService : Service(), SensorEventListener {
     }
 
     companion object {
+        @Volatile
+        var isServiceRunning: Boolean = false
+            private set
+
+        private const val IMU_IDLE_TIMEOUT_MS = 4_500L
         private const val CHANNEL_ID = "traillog_step_service"
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_STOP = "com.traillog.steps.STOP_SERVICE"
