@@ -1,8 +1,6 @@
 package com.traillog.steps.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -159,202 +155,59 @@ fun OverviewScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Hero Streak Card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = analytics.currentStreak.toString(),
-                                    style = MaterialTheme.typography.displayMedium,
-                                    color = if (analytics.todayStreakActive) {
-                                        TrailPalette.ForestGreen
-                                    } else if (analytics.currentStreak > 0) {
-                                        TrailPalette.Vermilion
-                                    } else {
-                                        TrailPalette.InkPrimary
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (analytics.currentStreak == 1) "day streak" else "days streak",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TrailPalette.InkSecondary,
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                )
-                            }
-                            Text(
-                                text = "Best ${analytics.bestStreak}d · Any walk or 1k+ steps",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TrailPalette.InkSecondary
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (analytics.todayStreakActive) {
-                                        TrailPalette.ForestGreenTint
-                                    } else {
-                                        TrailPalette.VermilionTint
-                                    }
-                                )
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (analytics.todayStreakActive) "Active today" else "Walk today",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (analytics.todayStreakActive) {
-                                    TrailPalette.ForestGreen
-                                } else {
-                                    TrailPalette.Vermilion
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = TrailPalette.RuleLine)
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        val sevenStates = if (analytics.lastSevenStreakDays.size == 7) {
-                            analytics.lastSevenStreakDays
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${analytics.currentStreak}d",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = if (analytics.todayStreakActive) {
+                            TrailPalette.ForestGreen
+                        } else if (analytics.currentStreak > 0) {
+                            TrailPalette.Vermilion
                         } else {
-                            List(7) { false }
+                            TrailPalette.InkPrimary
                         }
-                        sevenStates.forEachIndexed { idx, active ->
-                            val dayDate = today.minusDays((6 - idx).toLong())
-                            val dayLetter = dayDate.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
-                            val isToday = idx == 6
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                active -> TrailPalette.ForestGreen
-                                                isToday -> TrailPalette.VermilionTint
-                                                else -> TrailPalette.PuttyGround
-                                            }
-                                        )
-                                        .then(
-                                            if (!active) {
-                                                Modifier.border(
-                                                    width = 1.dp,
-                                                    color = if (isToday) TrailPalette.Vermilion else TrailPalette.RuleStrong,
-                                                    shape = CircleShape
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (active) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "Walked",
-                                            tint = TrailPalette.PuttyGround,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = dayLetter,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isToday) TrailPalette.Vermilion else TrailPalette.InkSecondary
-                                )
-                            }
-                        }
-                    }
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Goal streak",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = nf.format(analytics.totalSteps),
+                        style = MaterialTheme.typography.displayMedium,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Total steps",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Lifetime Summary Bento Card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "%.1f km".format(analytics.totalDistanceKm),
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TrailPalette.InkPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Total distance",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TrailPalette.InkSecondary
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Text(
-                                text = nf.format(analytics.totalSteps),
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TrailPalette.InkPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "All-time steps",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TrailPalette.InkSecondary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = TrailPalette.RuleLine)
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        AnalyticsMetric(nf.format(analytics.dailyAverage), "Daily avg")
-                        AnalyticsMetric(
-                            value = nf.format(analytics.bestDaySteps),
-                            label = if (analytics.bestDayLabel != "--") "Best · ${analytics.bestDayLabel}" else "Best day"
-                        )
-                        AnalyticsMetric(
-                            value = "${analytics.totalRoutesMapped}",
-                            label = if (analytics.totalRoutesMapped == 1) "Route mapped" else "Routes mapped"
-                        )
-                    }
-                }
+                AnalyticsMetric("%.1f km".format(analytics.totalDistanceKm), "Distance")
+                AnalyticsMetric(nf.format(analytics.dailyAverage), "Daily avg")
+                AnalyticsMetric(nf.format(analytics.bestDaySteps), "Best day")
             }
         }
 

@@ -353,21 +353,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun currentStreak(entriesList: List<DailyStepEntry>, goal: Int): Int {
-        val byDate = entriesList.associateBy { it.date }
-        val today = LocalDate.now()
-        val todaySteps = byDate[today.toString()]?.steps ?: 0
-        var cursor = if (todaySteps >= goal) today else today.minusDays(1)
-        var streak = 0
-        while (true) {
-            val steps = byDate[cursor.toString()]?.steps ?: 0
-            if (steps >= goal) {
-                streak++
-                cursor = cursor.minusDays(1)
-            } else {
-                break
-            }
-        }
-        return streak
+        return computeGoalStreakStats(entriesList, goal).currentStreak
     }
 
     fun buildWeeklySummaries(
@@ -390,7 +376,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         val activeDays = activeEntries.size
         val dailyAvg = if (activeDays > 0) totalSteps / activeDays else 0
         val goalMetDays = entriesList.count { it.steps >= goal }
-        val streakStats = computeWalkStreakStats(entriesList, walksList)
+        val streakStats = computeGoalStreakStats(entriesList, goal)
 
         val walksByDate = walksList.groupBy { it.date }
         val totalKm = entriesList.sumOf { entry ->
@@ -499,8 +485,6 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        internal const val MIN_STREAK_STEPS = 1_000
-
         internal data class StreakStats(
             val currentStreak: Int,
             val bestStreak: Int,
@@ -509,21 +493,19 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         /**
-         * Builds daily walking streaks whenever the user logs any mapped walk or walks at least
-         * 1,000 steps (~0.74 km), rather than requiring hitting the full daily target every day.
+         * Builds daily streaks strictly from consecutive days meeting the user's daily step goal.
          */
-        internal fun computeWalkStreakStats(
+        internal fun computeGoalStreakStats(
             entriesList: List<DailyStepEntry>,
-            walksList: List<WalkSession>,
+            goal: Int,
             today: LocalDate = LocalDate.now()
         ): StreakStats {
+            val safeGoal = goal.coerceAtLeast(1)
             val stepsByDate = entriesList.associate { it.date to it.steps }
-            val walkDates = walksList.map { it.date }.toSet()
 
             fun qualifies(date: LocalDate): Boolean {
                 if (date.isAfter(today)) return false
-                val key = date.toString()
-                return (stepsByDate[key] ?: 0) >= MIN_STREAK_STEPS || walkDates.contains(key)
+                return (stepsByDate[date.toString()] ?: 0) >= safeGoal
             }
 
             val todayQualified = qualifies(today)
@@ -534,20 +516,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                 cursor = cursor.minusDays(1)
             }
 
-            val qualifiedDates = buildSet {
-                entriesList.forEach { e ->
-                    if (e.steps >= MIN_STREAK_STEPS) {
-                        runCatching { LocalDate.parse(e.date) }.getOrNull()
-                            ?.takeIf { !it.isAfter(today) }
-                            ?.let(::add)
-                    }
-                }
-                walksList.forEach { w ->
-                    runCatching { LocalDate.parse(w.date) }.getOrNull()
-                        ?.takeIf { !it.isAfter(today) }
-                        ?.let(::add)
-                }
-            }.sorted()
+            val qualifiedDates = entriesList
+                .filter { it.steps >= safeGoal }
+                .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+                .filter { !it.isAfter(today) }
+                .distinct()
+                .sorted()
 
             var bestStreak = currentStreak
             var runLen = 0

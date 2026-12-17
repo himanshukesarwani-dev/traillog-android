@@ -410,49 +410,50 @@ class TrackingAccuracyTest {
     }
 
     @Test
-    fun walkingBuildsStreakWithoutRequiringFullDailyGoal() {
+    fun streakRequiresHittingDailyGoalEveryConsecutiveDay() {
         val today = LocalDate.of(2026, 12, 17)
+        val goal = 8_000
         val entries = listOf(
-            // Earlier 4-day streak (Dec 10..13) broken on Dec 14
-            DailyStepEntry("2026-12-10", 2500, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-11", 1800, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-12", 4200, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-13", 1500, "", WalkTag.NONE, ""),
-            // Current 3-day streak ending today (Dec 15..17): Dec 15 via steps (<8k goal), Dec 16 via mapped walk
-            DailyStepEntry("2026-12-15", 2200, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-16", 650, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-17", 1400, "", WalkTag.NONE, "")
+            // Earlier 2-day goal streak (Dec 12..13), Dec 14 missed (6k < 8k goal)
+            DailyStepEntry("2026-12-12", 9_200, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-13", 8_100, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-14", 6_000, "", WalkTag.NONE, ""),
+            // Current 3-day goal streak ending today (Dec 15..17)
+            DailyStepEntry("2026-12-15", 8_050, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-16", 10_400, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-17", 8_300, "", WalkTag.NONE, "")
         )
-        val walks = listOf(
-            WalkSession(
-                id = 1L,
-                date = "2026-12-16",
-                title = "Evening Walk",
-                startTimeMs = 1_797_400_000_000L,
-                endTimeMs = 1_797_401_000_000L,
-                steps = 520,
-                distanceMeters = 410.0,
-                points = emptyList()
-            )
-        )
-        val stats = StepsViewModel.computeWalkStreakStats(entries, walks, today)
+        val stats = StepsViewModel.computeGoalStreakStats(entries, goal, today)
         assertEquals(3, stats.currentStreak)
-        assertEquals(4, stats.bestStreak)
+        assertEquals(3, stats.bestStreak)
         assertTrue(stats.todayActive)
-        assertEquals(listOf(true, true, true, false, true, true, true), stats.lastSevenActive)
     }
 
     @Test
-    fun pendingWalkTodayPreservesYesterdayStreak() {
+    fun pendingGoalTodayPreservesYesterdayGoalStreak() {
         val today = LocalDate.of(2026, 12, 17)
+        val goal = 8_000
         val entries = listOf(
-            DailyStepEntry("2026-12-15", 3100, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-16", 1900, "", WalkTag.NONE, ""),
-            DailyStepEntry("2026-12-17", 120, "", WalkTag.NONE, "")
+            DailyStepEntry("2026-12-15", 8_500, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-16", 9_100, "", WalkTag.NONE, ""),
+            // Walked 3,500 steps today (below 8k daily goal), so today does not increment yet
+            DailyStepEntry("2026-12-17", 3_500, "", WalkTag.NONE, "")
         )
-        val stats = StepsViewModel.computeWalkStreakStats(entries, emptyList(), today)
+        val stats = StepsViewModel.computeGoalStreakStats(entries, goal, today)
         assertEquals(2, stats.currentStreak)
         assertEquals(2, stats.bestStreak)
+        assertFalse(stats.todayActive)
+    }
+
+    @Test
+    fun walkingBelowGoalWithoutYesterdayGoalGivesZeroStreak() {
+        val today = LocalDate.of(2026, 12, 17)
+        val entries = listOf(
+            DailyStepEntry("2026-12-16", 5_400, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-17", 4_200, "", WalkTag.NONE, "")
+        )
+        val stats = StepsViewModel.computeGoalStreakStats(entries, 8_000, today)
+        assertEquals(0, stats.currentStreak)
         assertFalse(stats.todayActive)
     }
 }
