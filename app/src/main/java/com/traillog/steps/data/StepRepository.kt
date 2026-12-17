@@ -148,6 +148,10 @@ class StepRepository private constructor(context: Context) {
         return addedDelta
     }
 
+    fun pushCurrentSnapshotAsync() {
+        scheduleRealtimePush(includeRoutes = true)
+    }
+
     private fun scheduleRealtimePush(includeRoutes: Boolean = false) {
         val cfg = _cloudConfig.value
         if (!cfg.isConfigured) return
@@ -158,7 +162,7 @@ class StepRepository private constructor(context: Context) {
             val pushRoutes = includeRoutes || (now - lastRealtimeRoutePushMs >= REALTIME_ROUTE_PUSH_INTERVAL_MS)
             if (pushRoutes) lastRealtimeRoutePushMs = now
             trailingPushJob?.cancel()
-            realtimeScope.launch { pushTodayToCloud(cfg, syncRoutes = pushRoutes) }
+            realtimeScope.launch { pushTodayToCloudWithRetry(cfg, syncRoutes = pushRoutes) }
         } else if (trailingPushJob?.isActive != true) {
             val waitMs = REALTIME_PUSH_MIN_INTERVAL_MS - elapsed
             val shouldSyncRoutes = includeRoutes
@@ -168,13 +172,21 @@ class StepRepository private constructor(context: Context) {
                 lastRealtimePushMs = ts
                 val pushRoutes = shouldSyncRoutes || (ts - lastRealtimeRoutePushMs >= REALTIME_ROUTE_PUSH_INTERVAL_MS)
                 if (pushRoutes) lastRealtimeRoutePushMs = ts
-                pushTodayToCloud(_cloudConfig.value, syncRoutes = pushRoutes)
+                pushTodayToCloudWithRetry(_cloudConfig.value, syncRoutes = pushRoutes)
             }
         }
     }
 
-    private suspend fun pushTodayToCloud(cfg: CloudConfig, syncRoutes: Boolean = false) {
-        if (!cfg.isConfigured) return
+    private suspend fun pushTodayToCloudWithRetry(cfg: CloudConfig, syncRoutes: Boolean) {
+        val first = pushTodayToCloud(cfg, syncRoutes = syncRoutes)
+        if (first.isFailure) {
+            delay(4_000L)
+            pushTodayToCloud(_cloudConfig.value, syncRoutes = syncRoutes)
+        }
+    }
+
+    private suspend fun pushTodayToCloud(cfg: CloudConfig, syncRoutes: Boolean = false): Result<Unit> {
+        if (!cfg.isConfigured) return Result.success(Unit)
         val today = LocalDate.now().toString()
         val todaySteps: Int
         val todayMeters: Double
@@ -186,7 +198,7 @@ class StepRepository private constructor(context: Context) {
             todayMeters = todayWalks.sumOf { it.distanceMeters } +
                 if (liveSnapshot.isRecording && liveSnapshot.resumingWalkId <= 0L) liveSnapshot.distanceMeters else 0.0
         }
-        realtimeSyncClient.syncTodayRealtime(
+        return realtimeSyncClient.syncTodayRealtime(
             config = cfg,
             todayDate = today,
             todaySteps = todaySteps,
@@ -247,6 +259,7 @@ class StepRepository private constructor(context: Context) {
             _walks.value = db.getAllWalkSessions()
         }
         TrailLogWidgetProvider.requestUpdate(appContext)
+        scheduleRealtimePush(includeRoutes = true)
     }
 
     fun setDailyGoal(goal: Int) {
@@ -370,6 +383,7 @@ class StepRepository private constructor(context: Context) {
             _walks.value = db.getAllWalkSessions()
         }
         TrailLogWidgetProvider.requestUpdate(appContext)
+        scheduleRealtimePush(includeRoutes = true)
         entryCount to walkCount
     }
 
@@ -500,8 +514,8 @@ class StepRepository private constructor(context: Context) {
         private const val DEFAULT_SUPABASE_URL = "https://jhtuuulbehpvazrdelsf.supabase.co"
         private const val DEFAULT_SUPABASE_ANON_KEY =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpodHV1dWxiZWhwdmF6cmRlbHNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNTY0OTMsImV4cCI6MjExMjYzMjQ5M30.zimZwzcYrpql0HAzXC-yl-9XxW7d1QtBOe0otxsPl1g"
-        private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
-        private const val REALTIME_ROUTE_PUSH_INTERVAL_MS = 16_000L
+        private const val REALTIME_PUSH_MIN_INTERVAL_MS = 3_000L
+        private const val REALTIME_ROUTE_PUSH_INTERVAL_MS = 10_000L
         private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
         private const val VEHICLE_STALE_TIMEOUT_MS = 3 * 60_000L
         private const val CROSS_DAY_SANITY_CAP = 50_000

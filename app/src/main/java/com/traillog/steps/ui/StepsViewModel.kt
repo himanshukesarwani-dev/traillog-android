@@ -114,6 +114,19 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     private var realtimePollingJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            repository.entries.collect { currentEntries ->
+                rehydrateCachedOwnRows(currentEntries, repository.walks.value, repository.liveWalk.value)
+            }
+        }
+        viewModelScope.launch {
+            repository.liveWalk.collect { live ->
+                rehydrateCachedOwnRows(repository.entries.value, repository.walks.value, live)
+            }
+        }
+    }
+
     fun syncPermissionsAndService() {
         val status = resolveTrackingStatus()
         _trackingStatus.value = status
@@ -124,8 +137,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             StepCounterService.flushNow(ctx)
             StepSnapshotWorker.schedule(ctx)
         }
-        if (repository.cloudConfig.value.isConfigured && _groups.value.isEmpty()) {
-            refreshSocial(syncStepsFirst = true)
+        if (repository.cloudConfig.value.isConfigured) {
+            if (_groups.value.isEmpty()) {
+                refreshSocial(syncStepsFirst = true)
+            } else {
+                repository.pushCurrentSnapshotAsync()
+            }
         }
     }
 
@@ -268,8 +285,18 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                         liveWalk = live,
                         syncRoutes = (pollTick % 2 == 0)
                     )
+                    if (pollTick % 4 == 0) {
+                        syncClient.fetchMyGroups(cfg).onSuccess { list ->
+                            _groups.value = list
+                        }
+                    }
                     if (group != null) {
                         loadLeaderboardForGroup(cfg, group.id, _leaderboardPeriod.value)
+                        if (pollTick % 3 == 0) {
+                            _groups.value.filter { it.id != group.id }.forEach { other ->
+                                loadLeaderboardForGroup(cfg, other.id, _leaderboardPeriod.value)
+                            }
+                        }
                         val member = _selectedMemberEntry.value
                         if (member != null && pollTick % 2 == 0) {
                             refreshMemberRoutesInternal(cfg, group.id, member, _leaderboardPeriod.value)
@@ -280,7 +307,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 pollTick++
-                delay(5_000L)
+                delay(3_000L)
             }
         }
     }
@@ -307,6 +334,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLeaderboardPeriod(period: LeaderboardPeriod) {
         _leaderboardPeriod.value = period
+        rehydrateCachedOwnRows(repository.entries.value, repository.walks.value, repository.liveWalk.value)
         val cfg = repository.cloudConfig.value
         val group = _selectedGroup.value ?: return
         if (!cfg.isConfigured) return
@@ -528,6 +556,42 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun rehydrateCachedOwnRows(
+        currentEntries: List<DailyStepEntry>,
+        currentWalks: List<WalkSession>,
+        liveWalk: LiveWalkSnapshot
+    ) {
+        val cfg = repository.cloudConfig.value
+        val (start, end) = periodDateRange(_leaderboardPeriod.value)
+        if (_leaderboard.value.isNotEmpty()) {
+            _leaderboard.value = hydrateOwnLeaderboardRow(
+                rows = _leaderboard.value,
+                entriesList = currentEntries,
+                walksList = currentWalks,
+                liveWalk = liveWalk,
+                deviceId = cfg.deviceId,
+                displayName = cfg.athleteName,
+                startDate = start,
+                endDate = end
+            )
+        }
+        val byGroup = _leaderboardsByGroup.value
+        if (byGroup.isNotEmpty()) {
+            _leaderboardsByGroup.value = byGroup.mapValues { (_, list) ->
+                hydrateOwnLeaderboardRow(
+                    rows = list,
+                    entriesList = currentEntries,
+                    walksList = currentWalks,
+                    liveWalk = liveWalk,
+                    deviceId = cfg.deviceId,
+                    displayName = cfg.athleteName,
+                    startDate = start,
+                    endDate = end
+                )
+            }
+        }
+    }
+
     private suspend fun loadLeaderboardForGroup(
         cfg: CloudConfig,
         groupId: String,
@@ -540,28 +604,19 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             startDate = start,
             endDate = end
         ).onSuccess { rows ->
-            val localOwnRoutes = SupabaseSyncClient.collectRoutesForWindow(
+            val hydrated = hydrateOwnLeaderboardRow(
+                rows = rows,
+                entriesList = repository.entries.value,
+                walksList = repository.walks.value,
+                liveWalk = repository.liveWalk.value,
                 deviceId = cfg.deviceId,
                 displayName = cfg.athleteName,
-                walks = repository.walks.value,
-                liveWalk = repository.liveWalk.value,
                 startDate = start,
                 endDate = end
             )
-            val hydrated = rows.map { row ->
-                if (row.isMe && localOwnRoutes.isNotEmpty() && row.routeCount == 0) {
-                    val latest = localOwnRoutes.first()
-                    row.copy(
-                        routeCount = localOwnRoutes.size,
-                        isLiveWalking = latest.isLive,
-                        previewPoints = latest.points
-                    )
-                } else {
-                    row
-                }
-            }
+            _syncError.value = null
             _leaderboardsByGroup.value = _leaderboardsByGroup.value + (groupId to hydrated)
-            if (_selectedGroup.value?.id == groupId) {
+            if (_selectedGroup.value?.id == groupId && period == _leaderboardPeriod.value) {
                 _leaderboard.value = hydrated
             }
             _lastSyncEpochMs.value = System.currentTimeMillis()
@@ -706,6 +761,60 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        internal fun hydrateOwnLeaderboardRow(
+            rows: List<LeaderboardEntry>,
+            entriesList: List<DailyStepEntry>,
+            walksList: List<WalkSession>,
+            liveWalk: LiveWalkSnapshot?,
+            deviceId: String,
+            displayName: String,
+            startDate: String,
+            endDate: String,
+            today: LocalDate = LocalDate.now()
+        ): List<LeaderboardEntry> {
+            val windowEntries = entriesList.filter { it.date >= startDate && it.date <= endDate }
+            val localSteps = windowEntries.sumOf { it.steps }
+            val activeDays = windowEntries.count { it.steps > 0 }
+            val todayStr = today.toString()
+            val windowWalks = walksList.filter { it.date >= startDate && it.date <= endDate }
+            val liveOverlap = liveWalk != null && liveWalk.isRecording && liveWalk.resumingWalkId <= 0L &&
+                todayStr >= startDate && todayStr <= endDate
+            val localMeters = windowWalks.sumOf { it.distanceMeters } +
+                if (liveOverlap) (liveWalk?.distanceMeters ?: 0.0) else 0.0
+            val localRoutes = SupabaseSyncClient.collectRoutesForWindow(
+                deviceId = deviceId,
+                displayName = displayName,
+                walks = walksList,
+                liveWalk = liveWalk,
+                startDate = startDate,
+                endDate = endDate,
+                today = todayStr
+            )
+            val latest = localRoutes.firstOrNull()
+
+            return rows.map { row ->
+                if (!row.isMe) {
+                    row
+                } else {
+                    row.copy(
+                        totalSteps = localSteps,
+                        totalMeters = maxOf(localMeters, (localSteps * 0.74).takeIf { localWalksEmpty(windowWalks, liveOverlap) } ?: localMeters),
+                        activeDays = activeDays,
+                        routeCount = maxOf(row.routeCount, localRoutes.size),
+                        isLiveWalking = latest?.isLive == true || row.isLiveWalking,
+                        previewPoints = latest?.points ?: row.previewPoints
+                    )
+                }
+            }.sortedWith(
+                compareByDescending<LeaderboardEntry> { it.totalSteps }
+                    .thenBy { it.displayName.lowercase(Locale.US) }
+            )
+        }
+
+        private fun localWalksEmpty(windowWalks: List<WalkSession>, liveOverlap: Boolean): Boolean {
+            return windowWalks.isEmpty() && !liveOverlap
+        }
+
         internal data class StreakStats(
             val currentStreak: Int,
             val bestStreak: Int,

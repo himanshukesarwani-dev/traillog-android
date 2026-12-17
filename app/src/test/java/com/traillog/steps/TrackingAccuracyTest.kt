@@ -1,6 +1,7 @@
 package com.traillog.steps
 
 import com.traillog.steps.data.DailyStepEntry
+import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RoutePoint
@@ -686,5 +687,50 @@ class TrackingAccuracyTest {
         assertEquals(30, novSummary.elapsedDays)
         assertEquals(0, novSummary.goalsHit)
         assertEquals(30, novSummary.goalsMissed)
+    }
+
+    @Test
+    fun leaderboardHydrationForcesOwnRowToMatchLocalTodayStepsAndResorts() {
+        val today = LocalDate.of(2026, 12, 17)
+        val todayKey = today.toString()
+        val entries = listOf(
+            DailyStepEntry(date = todayKey, steps = 5_540, note = "", tag = WalkTag.NONE, updatedAt = "")
+        )
+        val staleServerRows = listOf(
+            LeaderboardEntry(
+                deviceId = "me",
+                displayName = "Himanshu",
+                totalSteps = 7_120,
+                totalMeters = 5200.0,
+                activeDays = 1,
+                isMe = true
+            ),
+            LeaderboardEntry(
+                deviceId = "friend",
+                displayName = "Aarav",
+                totalSteps = 6_400,
+                totalMeters = 4700.0,
+                activeDays = 1,
+                isMe = false
+            )
+        )
+
+        val hydrated = StepsViewModel.hydrateOwnLeaderboardRow(
+            rows = staleServerRows,
+            entriesList = entries,
+            walksList = emptyList(),
+            liveWalk = null,
+            deviceId = "me",
+            displayName = "Himanshu",
+            startDate = todayKey,
+            endDate = todayKey,
+            today = today
+        )
+
+        assertEquals(2, hydrated.size)
+        // Aarav (6,400) should now rank above Himanshu (synced exact local 5,540)
+        assertEquals("Aarav", hydrated[0].displayName)
+        assertEquals("Himanshu", hydrated[1].displayName)
+        assertEquals(5_540, hydrated[1].totalSteps)
     }
 }
