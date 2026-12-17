@@ -765,4 +765,32 @@ class TrackingAccuracyTest {
         assertEquals("9k", com.traillog.steps.ui.screens.formatAxisStepLabel(9_000))
         assertEquals("7.5k", com.traillog.steps.ui.screens.formatAxisStepLabel(7_500))
     }
+
+    @Test
+    fun calendarGoalTierUsesGreenOnMetOrangeWhenCloseAndGreyWhenBelow() {
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.NONE,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(0, 8_000)
+        )
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.BELOW,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(4_800, 8_000)
+        )
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.CLOSE,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(6_000, 8_000)
+        )
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.CLOSE,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(7_400, 8_000)
+        )
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.MET,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(8_000, 8_000)
+        )
+        assertEquals(
+            com.traillog.steps.ui.screens.CalendarGoalTier.MET,
+            com.traillog.steps.ui.screens.classifyCalendarGoalTier(9_500, 8_000)
+        )
+    }
 }

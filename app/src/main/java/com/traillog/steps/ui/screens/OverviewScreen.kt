@@ -255,34 +255,22 @@ fun OverviewScreen(
                         } else {
                             val date = viewedMonth.atDay(dayNum)
                             val isFuture = date.isAfter(today)
+                            val isToday = date == today
                             val isSelected = date == selectedDate
                             val daySteps = entryMap[date.toString()]?.steps ?: 0
-                            val goalMet = !isFuture && daySteps >= dailyGoal
+                            val tier = if (isFuture) CalendarGoalTier.NONE else classifyCalendarGoalTier(daySteps, dailyGoal)
                             val stepLabel = if (isFuture) "" else formatCompactCalendarSteps(daySteps)
 
-                            val cellBg = when {
-                                isSelected && goalMet -> goalGreen
-                                isSelected -> TrailPalette.InkPrimary
-                                goalMet -> goalGreen.copy(alpha = 0.16f)
-                                else -> Color.Transparent
-                            }
-                            val cellBorder = when {
-                                !isSelected && goalMet -> BorderStroke(1.dp, goalGreen.copy(alpha = 0.42f))
-                                else -> null
-                            }
                             val dayNumColor = when {
-                                isSelected && goalMet -> Color(0xFF0A140D)
-                                isSelected -> TrailPalette.PuttyGround
                                 isFuture -> TrailPalette.InkDisabled
-                                goalMet -> goalGreen
+                                isSelected || isToday -> TrailPalette.InkPrimary
                                 else -> TrailPalette.InkPrimary
                             }
-                            val stepColor = when {
-                                isSelected && goalMet -> Color(0xFF0A140D).copy(alpha = 0.85f)
-                                isSelected -> TrailPalette.PuttyGround.copy(alpha = 0.85f)
-                                isFuture || daySteps == 0 -> Color.Transparent
-                                goalMet -> goalGreen
-                                else -> TrailPalette.InkSecondary
+                            val stepColor = when (tier) {
+                                CalendarGoalTier.MET -> goalGreen
+                                CalendarGoalTier.CLOSE -> TrailPalette.Vermilion
+                                CalendarGoalTier.BELOW -> TrailPalette.InkSecondary
+                                CalendarGoalTier.NONE -> Color.Transparent
                             }
 
                             Box(
@@ -290,12 +278,38 @@ fun OverviewScreen(
                                     .weight(1f)
                                     .aspectRatio(0.95f)
                                     .padding(2.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(cellBg)
-                                    .then(if (cellBorder != null) Modifier.border(cellBorder, RoundedCornerShape(12.dp)) else Modifier)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (!isToday && isSelected) {
+                                            Modifier
+                                                .background(TrailPalette.StoneElevated, CircleShape)
+                                                .border(1.dp, TrailPalette.RuleStrong, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .clickable(enabled = !isFuture) { selectedDate = date },
                                 contentAlignment = Alignment.Center
                             ) {
+                                if (isToday) {
+                                    val ringColor = TrailPalette.InkSecondary.copy(
+                                        alpha = if (isSelected) 0.90f else 0.55f
+                                    )
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val r = (minOf(size.width, size.height) / 2f) - 2.dp.toPx()
+                                        drawCircle(
+                                            color = ringColor,
+                                            radius = r.coerceAtLeast(1f),
+                                            style = Stroke(
+                                                width = 1.4.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(
+                                                    floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                                                    0f
+                                                )
+                                            )
+                                        )
+                                    }
+                                }
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
@@ -305,7 +319,7 @@ fun OverviewScreen(
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 13.sp,
                                             lineHeight = 15.sp,
-                                            fontWeight = if (isSelected || goalMet) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium
                                         ),
                                         color = dayNumColor
                                     )
@@ -1242,6 +1256,23 @@ private fun MonthGoalPill(
                 color = TrailPalette.InkSecondary
             )
         }
+    }
+}
+
+internal enum class CalendarGoalTier {
+    NONE,
+    BELOW,
+    CLOSE,
+    MET
+}
+
+internal fun classifyCalendarGoalTier(steps: Int, dailyGoal: Int): CalendarGoalTier {
+    if (steps <= 0) return CalendarGoalTier.NONE
+    val safeGoal = dailyGoal.coerceAtLeast(1)
+    return when {
+        steps >= safeGoal -> CalendarGoalTier.MET
+        steps * 4 >= safeGoal * 3 -> CalendarGoalTier.CLOSE
+        else -> CalendarGoalTier.BELOW
     }
 }
 
