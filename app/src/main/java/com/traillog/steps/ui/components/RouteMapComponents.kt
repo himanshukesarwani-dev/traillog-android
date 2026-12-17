@@ -393,8 +393,7 @@ fun RouteDetailDialog(
     onDelete: (Long) -> Unit,
     isLive: Boolean = false,
     canDelete: Boolean = true,
-    subtitleOverride: String? = null,
-    onSaveLiveWalk: (() -> Unit)? = null
+    subtitleOverride: String? = null
 ) {
     val nf = NumberFormat.getIntegerInstance()
     var confirmDelete by remember { mutableStateOf(false) }
@@ -446,26 +445,14 @@ fun RouteDetailDialog(
                     Text(
                         text = when {
                             subtitleOverride != null -> subtitleOverride
-                            isLive -> "Walking now · Live map"
+                            isLive -> "Walking now · Saves automatically"
                             else -> "$prettyDate · ${formatTimeRange(walk.startTimeMs, walk.endTimeMs)}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isLive) TrailPalette.Vermilion else TrailPalette.InkSecondary
                     )
                 }
-                if (isLive && onSaveLiveWalk != null) {
-                    Button(
-                        onClick = onSaveLiveWalk,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TrailPalette.InkPrimary,
-                            contentColor = TrailPalette.PuttyGround
-                        ),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text("Save Walk", style = MaterialTheme.typography.labelLarge)
-                    }
-                } else if (canDelete) {
+                if (!isLive && canDelete) {
                     IconButton(onClick = { confirmDelete = !confirmDelete }) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,

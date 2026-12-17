@@ -524,7 +524,6 @@ private fun TrailLogRoot(
                     onRequestCorePermissions = requestCorePermissions,
                     onRequestBackgroundLocation = requestBackgroundLocation,
                     onRequestUnrestrictedBattery = requestUnrestrictedBattery,
-                    onForceFinishWalk = { viewModel.finishWalkNow() },
                     onOpenLiveWalk = { inspectingLiveWalk = true },
                     onOpenWalk = { walk -> selectedWalk = walk }
                 )
@@ -596,11 +595,7 @@ private fun TrailLogRoot(
             walk = liveSession,
             onDismiss = { inspectingLiveWalk = false },
             onDelete = {},
-            isLive = true,
-            onSaveLiveWalk = {
-                viewModel.finishWalkNow()
-                inspectingLiveWalk = false
-            }
+            isLive = true
         )
     } else if (selectedWalk == null) {
         selectedDayDetail?.let { (dateKey, label) ->

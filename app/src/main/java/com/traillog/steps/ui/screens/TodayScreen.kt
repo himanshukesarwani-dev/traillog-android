@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +56,6 @@ fun TodayScreen(
     onRequestCorePermissions: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
     onRequestUnrestrictedBattery: () -> Unit,
-    onForceFinishWalk: () -> Unit,
     onOpenLiveWalk: () -> Unit,
     onOpenWalk: (WalkSession) -> Unit,
     modifier: Modifier = Modifier
@@ -259,20 +263,24 @@ fun TodayScreen(
                             color = TrailPalette.Vermilion
                         )
                         Text(
-                            text = "Tap map to zoom",
+                            text = "Saves automatically when you stop",
                             style = MaterialTheme.typography.labelMedium,
                             color = TrailPalette.InkSecondary
                         )
                     }
-                    Button(
-                        onClick = onForceFinishWalk,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TrailPalette.InkPrimary,
-                            contentColor = TrailPalette.PuttyGround
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Map",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TrailPalette.Vermilion
                         )
-                    ) {
-                        Text("Save Walk", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = "Open live map",
+                            tint = TrailPalette.Vermilion,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
