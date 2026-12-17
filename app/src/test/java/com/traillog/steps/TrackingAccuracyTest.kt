@@ -1,12 +1,19 @@
 package com.traillog.steps
 
+import com.traillog.steps.data.DailyStepEntry
+import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.StepRepository
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.data.WalkSession
+import com.traillog.steps.data.WalkTag
 import com.traillog.steps.sensor.AutoWalkTracker
 import com.traillog.steps.sensor.HumanStepFilter
+import com.traillog.steps.ui.StepsViewModel
+import java.time.LocalDate
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -294,5 +301,111 @@ class TrackingAccuracyTest {
                 distanceMeters = 75.0
             )
         )
+    }
+
+    @Test
+    fun repeatingParkCirclesDetectsExactRoundsAndSegments() {
+        // 3 full circles around a ~90m-radius park track (~565m per lap), 12 samples per lap
+        val centerLat = 12.9760
+        val centerLng = 77.5920
+        val radiusLat = 0.00081 // ~90m
+        val radiusLng = 0.00083 // ~90m
+        val pts = mutableListOf<RoutePoint>()
+        var ts = 1_797_500_000_000L
+        val stepsPerLap = 16
+        for (lap in 0 until 3) {
+            for (k in 0 until stepsPerLap) {
+                val angle = (2.0 * Math.PI * k) / stepsPerLap
+                pts.add(
+                    RoutePoint(
+                        lat = centerLat + radiusLat * sin(angle),
+                        lng = centerLng + radiusLng * cos(angle),
+                        timestampMs = ts,
+                        accuracyM = 5f
+                    )
+                )
+                ts += 15_000L
+            }
+        }
+        // Final closure point back at start of circle
+        pts.add(RoutePoint(centerLat, centerLng + radiusLng, ts, 5f))
+
+        val summary = RouteLapAnalyzer.analyze(pts)
+        assertEquals(3, summary.completedRounds)
+        assertEquals(3, summary.laps.size)
+        assertTrue(summary.laps.all { it.isComplete && it.distanceMeters > 450.0 })
+    }
+
+    @Test
+    fun approachWalkIntoParkThenThreeCirclesStillDetectsThreeRounds() {
+        val centerLat = 12.9760
+        val centerLng = 77.5920
+        val radiusLat = 0.00081
+        val radiusLng = 0.00083
+        val pts = mutableListOf<RoutePoint>()
+        var ts = 1_797_500_000_000L
+
+        // 150m approach walk from street to park track entry (centerLat, centerLng + radiusLng)
+        for (i in 4 downTo 1) {
+            pts.add(RoutePoint(centerLat, centerLng + radiusLng + i * 0.00034, ts, 6f))
+            ts += 10_000L
+        }
+        for (lap in 0 until 3) {
+            for (k in 0 until 16) {
+                val angle = (2.0 * Math.PI * k) / 16
+                pts.add(
+                    RoutePoint(
+                        lat = centerLat + radiusLat * sin(angle),
+                        lng = centerLng + radiusLng * cos(angle),
+                        timestampMs = ts,
+                        accuracyM = 5f
+                    )
+                )
+                ts += 15_000L
+            }
+        }
+        pts.add(RoutePoint(centerLat, centerLng + radiusLng, ts, 5f))
+
+        val summary = RouteLapAnalyzer.analyze(pts)
+        assertEquals(3, summary.completedRounds)
+    }
+
+    @Test
+    fun straightPointToPointWalkDoesNotCountFalseRounds() {
+        val pts = (0 until 12).map { i ->
+            RoutePoint(12.9700 + i * 0.0004, 77.5900 + i * 0.0002, 1_000L + i * 15_000L, 6f)
+        }
+        val summary = RouteLapAnalyzer.analyze(pts)
+        assertEquals(0, summary.completedRounds)
+        assertEquals(1, summary.laps.size)
+    }
+
+    @Test
+    fun overviewUsesRollingLastSevenDaysNotCalendarWeek() {
+        val today = LocalDate.of(2026, 12, 17) // Thursday
+        val entries = listOf(
+            DailyStepEntry("2026-12-09", 4000, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-11", 5000, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-14", 6000, "", WalkTag.NONE, ""),
+            DailyStepEntry("2026-12-17", 7000, "", WalkTag.NONE, "")
+        )
+        val windows = StepsViewModel.buildRollingSevenDaySummaries(
+            entriesList = entries,
+            walksList = emptyList(),
+            goal = 8000,
+            today = today
+        )
+        assertEquals(2, windows.size)
+        val latest = windows[0]
+        assertEquals("Last 7 Days", latest.label)
+        assertEquals(LocalDate.of(2026, 12, 11), latest.weekStart)
+        assertEquals(LocalDate.of(2026, 12, 17), latest.weekEnd)
+        assertEquals(18_000, latest.totalSteps)
+
+        val prior = windows[1]
+        assertEquals("Prior 7 Days", prior.label)
+        assertEquals(LocalDate.of(2026, 12, 4), prior.weekStart)
+        assertEquals(LocalDate.of(2026, 12, 10), prior.weekEnd)
+        assertEquals(4_000, prior.totalSteps)
     }
 }

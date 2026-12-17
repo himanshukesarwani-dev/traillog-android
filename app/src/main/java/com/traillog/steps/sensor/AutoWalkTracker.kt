@@ -467,12 +467,12 @@ class AutoWalkTracker(
         private const val STALE_PREWALK_TOLERANCE_MS = 5_000L
         private const val GPS_INTERVAL_MS = 3_000L
         private const val GPS_MIN_INTERVAL_MS = 2_000L
-        private const val GPS_MIN_DISTANCE_M = 6f
+        private const val GPS_MIN_DISTANCE_M = 4f
         private const val MAX_ACCURACY_M = 18f
-        private const val OPEN_SKY_POINT_ACCURACY_M = 7f
+        private const val OPEN_SKY_POINT_ACCURACY_M = 9f
         private const val OPEN_SKY_MAX_MEDIAN_ACCURACY_M = 8.0f
         private const val MIN_POINT_SPACING_M = 8.0
-        private const val OPEN_SKY_MIN_POINT_SPACING_M = 5.5
+        private const val OPEN_SKY_MIN_POINT_SPACING_M = 4.5
         private const val NOISE_ACCURACY_FACTOR = 0.65
         private const val RIDING_SUSPECT_SPEED_MPS = 2.5 // ~9.0 km/h unless high running cadence
         private const val INSTANT_VEHICLE_SPEED_MPS = 4.2 // ~15.1 km/h immediate vehicle cutoff

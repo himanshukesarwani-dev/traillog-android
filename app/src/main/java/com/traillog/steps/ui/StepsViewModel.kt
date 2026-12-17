@@ -38,6 +38,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -373,71 +374,11 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         entriesList: List<DailyStepEntry>,
         walksList: List<WalkSession>,
         goal: Int
-    ): List<WeeklySummary> {
-        val today = LocalDate.now()
-        val thisWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val entryMap = entriesList.associateBy { it.date }
-        val walksByDate = walksList.groupBy { it.date }
-
-        val allDates = buildSet {
-            add(today)
-            entriesList.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
-                .forEach { add(it) }
-            walksList.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
-                .forEach { add(it) }
-        }
-
-        val weekStarts = allDates
-            .map { it.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
-            .distinct()
-            .sortedDescending()
-
-        val rangeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-
-        return weekStarts.map { weekStart ->
-            val weekEnd = weekStart.plusDays(6)
-            val days = (0L..6L).map { offset ->
-                val d = weekStart.plusDays(offset)
-                val key = d.toString()
-                val entry = entryMap[key]
-                WeeklyDayRow(
-                    date = d,
-                    steps = entry?.steps ?: 0,
-                    note = entry?.note.orEmpty(),
-                    tag = entry?.tag ?: WalkTag.NONE,
-                    walks = walksByDate[key].orEmpty()
-                )
-            }
-
-            val weekWalks = days.flatMap { it.walks }
-            val totalSteps = days.sumOf { it.steps }
-            val totalDistance = weekWalks.sumOf { it.distanceMeters }
-            val totalDuration = weekWalks.sumOf { it.durationMs }
-            val goalMetDays = days.count { it.steps >= goal }
-            val elapsedDays = days.count { !it.date.isAfter(today) }.coerceAtLeast(1)
-            val activeDays = days.count { it.steps > 0 }
-
-            val label = when (weekStart) {
-                thisWeekStart -> "This Week"
-                thisWeekStart.minusWeeks(1) -> "Last Week"
-                else -> "${weekStart.format(rangeFormatter)} – ${weekEnd.format(rangeFormatter)}"
-            }
-
-            WeeklySummary(
-                weekStart = weekStart,
-                weekEnd = weekEnd,
-                label = label,
-                totalSteps = totalSteps,
-                totalDistanceMeters = totalDistance,
-                totalDurationMs = totalDuration,
-                goalMetDays = goalMetDays,
-                activeDays = activeDays,
-                dailyAverage = totalSteps / elapsedDays,
-                walks = weekWalks,
-                days = days
-            )
-        }
-    }
+    ): List<WeeklySummary> = buildRollingSevenDaySummaries(
+        entriesList = entriesList,
+        walksList = walksList,
+        goal = goal
+    )
 
     fun buildOverallAnalytics(
         entriesList: List<DailyStepEntry>,
@@ -551,6 +492,73 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             true
+        }
+    }
+
+    companion object {
+        internal fun buildRollingSevenDaySummaries(
+            entriesList: List<DailyStepEntry>,
+            walksList: List<WalkSession>,
+            goal: Int,
+            today: LocalDate = LocalDate.now()
+        ): List<WeeklySummary> {
+            val entryMap = entriesList.associateBy { it.date }
+            val walksByDate = walksList.groupBy { it.date }
+
+            val earliestDate = buildList {
+                entriesList.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+                    .forEach { if (!it.isAfter(today)) add(it) }
+                walksList.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+                    .forEach { if (!it.isAfter(today)) add(it) }
+            }.minOrNull() ?: today
+
+            val spanDays = ChronoUnit.DAYS.between(earliestDate, today).coerceAtLeast(0L)
+            val windowCount = (spanDays / 7L).toInt() + 1
+            val rangeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+
+            return (0 until windowCount).map { idx ->
+                val windowEnd = today.minusDays(idx * 7L)
+                val windowStart = windowEnd.minusDays(6L)
+                val days = (0L..6L).map { offset ->
+                    val d = windowStart.plusDays(offset)
+                    val key = d.toString()
+                    val entry = entryMap[key]
+                    WeeklyDayRow(
+                        date = d,
+                        steps = entry?.steps ?: 0,
+                        note = entry?.note.orEmpty(),
+                        tag = entry?.tag ?: WalkTag.NONE,
+                        walks = walksByDate[key].orEmpty()
+                    )
+                }
+
+                val windowWalks = days.flatMap { it.walks }
+                val totalSteps = days.sumOf { it.steps }
+                val totalDistance = windowWalks.sumOf { it.distanceMeters }
+                val totalDuration = windowWalks.sumOf { it.durationMs }
+                val goalMetDays = days.count { it.steps >= goal }
+                val activeDays = days.count { it.steps > 0 }
+
+                val label = when (idx) {
+                    0 -> "Last 7 Days"
+                    1 -> "Prior 7 Days"
+                    else -> "${windowStart.format(rangeFormatter)} – ${windowEnd.format(rangeFormatter)}"
+                }
+
+                WeeklySummary(
+                    weekStart = windowStart,
+                    weekEnd = windowEnd,
+                    label = label,
+                    totalSteps = totalSteps,
+                    totalDistanceMeters = totalDistance,
+                    totalDurationMs = totalDuration,
+                    goalMetDays = goalMetDays,
+                    activeDays = activeDays,
+                    dailyAverage = totalSteps / 7,
+                    walks = windowWalks,
+                    days = days
+                )
+            }
         }
     }
 }

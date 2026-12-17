@@ -20,6 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.PermissionReadiness
+import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.TrackingStatus
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.components.OsmRouteMapView
@@ -173,6 +175,9 @@ fun TodayScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         if (liveWalk.isRecording && liveWalk.points.size >= 2 && liveWalk.distanceMeters >= 30.0) {
+            val liveLapSummary = remember(liveWalk.points.size) {
+                RouteLapAnalyzer.analyze(liveWalk.points)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,14 +194,36 @@ fun TodayScreen(
                 ) {
                     RoutePathThumbnail(
                         points = liveWalk.points,
+                        lapSummary = liveLapSummary,
                         modifier = Modifier.fillMaxSize()
                     )
                     if (liveWalk.points.size >= 2) {
                         OsmRouteMapView(
                             points = liveWalk.points,
+                            lapSummary = liveLapSummary,
                             interactive = false,
                             modifier = Modifier.fillMaxSize()
                         )
+                    }
+                    if (liveLapSummary.completedRounds >= 1) {
+                        val badgeLabel = when {
+                            liveLapSummary.completedRounds >= 2 -> "${liveLapSummary.completedRounds} rounds"
+                            else -> "1 round"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(TrailPalette.PuttyGround.copy(alpha = 0.90f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TrailPalette.Vermilion
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -205,8 +232,15 @@ fun TodayScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val liveRoundPrefix = if (liveLapSummary.completedRounds >= 2) {
+                        "${liveLapSummary.completedRounds} rounds · "
+                    } else if (liveLapSummary.completedRounds == 1 && liveLapSummary.hasTrailingPartial) {
+                        "Round 2 · "
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "Walking now · %.2f km".format(liveWalk.distanceMeters / 1000.0),
+                        text = "Walking now · $liveRoundPrefix%.2f km".format(liveWalk.distanceMeters / 1000.0),
                         style = MaterialTheme.typography.titleMedium,
                         color = TrailPalette.Vermilion
                     )

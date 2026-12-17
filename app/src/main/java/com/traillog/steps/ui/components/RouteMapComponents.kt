@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -46,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -67,7 +71,10 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.traillog.steps.data.RouteLapAnalyzer
+import com.traillog.steps.data.RouteLapSummary
 import com.traillog.steps.data.RoutePoint
+import com.traillog.steps.data.WalkLap
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.theme.TrailPalette
 import org.osmdroid.config.Configuration
@@ -85,13 +92,37 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
+
+private val LAP_RING_HEXES_DARK = listOf(
+    "#E8643D", // Round 1: Vermilion
+    "#F4A261", // Round 2: Amber
+    "#42B87D", // Round 3: Forest Green
+    "#5B9BD5", // Round 4: Cerulean
+    "#E57C9A", // Round 5: Rose
+    "#E9C46A"  // Round 6: Ochre
+)
+
+private val LAP_RING_HEXES_LIGHT = listOf(
+    "#D9441A", // Round 1: Deep Vermilion
+    "#C96F1A", // Round 2: Burnt Amber
+    "#156B41", // Round 3: Forest Green
+    "#2563EB", // Round 4: Cobalt
+    "#B83268", // Round 5: Berry
+    "#A16207"  // Round 6: Gold
+)
 
 @Composable
 fun RoutePathThumbnail(
     points: List<RoutePoint>,
+    lapSummary: RouteLapSummary? = null,
+    selectedLapNumber: Int? = null,
     modifier: Modifier = Modifier
 ) {
+    val analyzed = remember(points, lapSummary) {
+        lapSummary ?: RouteLapAnalyzer.analyze(points)
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -105,6 +136,8 @@ fun RoutePathThumbnail(
                 color = TrailPalette.InkSecondary
             )
         } else {
+            val isDark = TrailPalette.isDark
+            val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
             val routeColor = TrailPalette.VermilionRoute
             val startColor = TrailPalette.ForestGreen
             val strokeRingColor = TrailPalette.StoneElevated
@@ -132,34 +165,83 @@ fun RoutePathThumbnail(
                 val offsetX = pad + (w - drawnW) / 2.0
                 val offsetY = pad + (h - drawnH) / 2.0
 
-                val screenPts = points.indices.map { idx ->
-                    val px = (offsetX + (xs[idx] - minX) * scale).toFloat()
-                    val py = (offsetY + (maxY - ys[idx]) * scale).toFloat()
-                    Offset(px, py)
+                fun toOffset(pt: RoutePoint): Offset {
+                    val px = (offsetX + (pt.lng * lonScale - minX) * scale).toFloat()
+                    val py = (offsetY + (maxY - pt.lat) * scale).toFloat()
+                    return Offset(px, py)
                 }
 
-                val path = Path().apply {
-                    moveTo(screenPts.first().x, screenPts.first().y)
-                    for (i in 1 until screenPts.size) {
-                        lineTo(screenPts[i].x, screenPts[i].y)
+                val lapsToDraw = analyzed.laps.filter { it.points.size >= 2 }
+                if (lapsToDraw.size >= 2) {
+                    val centerOffset = (lapsToDraw.size - 1) / 2f
+                    val stepPx = 2.2.dp.toPx()
+                    lapsToDraw.forEachIndexed { idx, lap ->
+                        val isFocused = selectedLapNumber == null || selectedLapNumber == lap.lapNumber
+                        val baseColor = Color(AndroidColor.parseColor(ringHexes[idx % ringHexes.size]))
+                        val color = if (isFocused) baseColor else baseColor.copy(alpha = 0.22f)
+                        val strokeWidth = if (selectedLapNumber == lap.lapNumber) 4.6.dp.toPx() else 3.2.dp.toPx()
+                        val rawOffsets = lap.points.map(::toOffset)
+                        val laneOffsets = offsetCanvasPolyline(rawOffsets, (idx - centerOffset) * stepPx)
+                        val path = Path().apply {
+                            moveTo(laneOffsets.first().x, laneOffsets.first().y)
+                            for (i in 1 until laneOffsets.size) {
+                                lineTo(laneOffsets[i].x, laneOffsets[i].y)
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = color,
+                            style = Stroke(
+                                width = strokeWidth,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
                     }
+                } else {
+                    val screenPts = points.map(::toOffset)
+                    val path = Path().apply {
+                        moveTo(screenPts.first().x, screenPts.first().y)
+                        for (i in 1 until screenPts.size) {
+                            lineTo(screenPts[i].x, screenPts[i].y)
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = routeColor,
+                        style = Stroke(
+                            width = 4.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
                 }
 
-                drawPath(
-                    path = path,
-                    color = routeColor,
-                    style = Stroke(
-                        width = 4.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-
-                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = screenPts.first())
-                drawCircle(color = startColor, radius = 4.dp.toPx(), center = screenPts.first())
-                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = screenPts.last())
-                drawCircle(color = routeColor, radius = 4.dp.toPx(), center = screenPts.last())
+                val firstScreen = toOffset(points.first())
+                val lastScreen = toOffset(points.last())
+                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = firstScreen)
+                drawCircle(color = startColor, radius = 4.dp.toPx(), center = firstScreen)
+                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = lastScreen)
+                drawCircle(color = routeColor, radius = 4.dp.toPx(), center = lastScreen)
             }
+        }
+    }
+}
+
+private fun offsetCanvasPolyline(pts: List<Offset>, lateralPx: Float): List<Offset> {
+    if (pts.size < 2 || lateralPx == 0f) return pts
+    return pts.mapIndexed { idx, cur ->
+        val prev = pts[(idx - 1).coerceAtLeast(0)]
+        val next = pts[(idx + 1).coerceAtMost(pts.lastIndex)]
+        val dx = next.x - prev.x
+        val dy = next.y - prev.y
+        val len = hypot(dx, dy)
+        if (len < 1e-3f) {
+            cur
+        } else {
+            val nx = -dy / len
+            val ny = dx / len
+            Offset(cur.x + nx * lateralPx, cur.y + ny * lateralPx)
         }
     }
 }
@@ -172,6 +254,9 @@ fun WalkSessionItem(
 ) {
     val km = walk.distanceMeters / 1000.0
     val durationMin = max(1, (walk.durationMs / 60_000L).toInt())
+    val lapSummary = remember(walk.id, walk.points.size) {
+        RouteLapAnalyzer.analyze(walk.points)
+    }
 
     Column(
         modifier = modifier
@@ -191,10 +276,12 @@ fun WalkSessionItem(
             if (walk.points.size >= 2) {
                 RoutePathThumbnail(
                     points = walk.points,
+                    lapSummary = lapSummary,
                     modifier = Modifier.fillMaxSize()
                 )
                 OsmRouteMapView(
                     points = walk.points,
+                    lapSummary = lapSummary,
                     interactive = false,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -206,8 +293,25 @@ fun WalkSessionItem(
             } else {
                 RoutePathThumbnail(
                     points = walk.points,
+                    lapSummary = lapSummary,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+            if (lapSummary.completedRounds >= 2) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(TrailPalette.PuttyGround.copy(alpha = 0.90f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "${lapSummary.completedRounds} rounds",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TrailPalette.Vermilion
+                    )
+                }
             }
         }
 
@@ -227,8 +331,13 @@ fun WalkSessionItem(
                     color = TrailPalette.InkPrimary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val roundPrefix = if (lapSummary.completedRounds >= 2) {
+                    "${lapSummary.completedRounds} rounds · "
+                } else {
+                    ""
+                }
                 Text(
-                    text = "%.2f km · %s · %s".format(
+                    text = "$roundPrefix%.2f km · %s · %s".format(
                         km,
                         formatDuration(walk.durationMs, durationMin),
                         formatTimeRange(walk.startTimeMs, walk.endTimeMs)
@@ -264,6 +373,11 @@ fun RouteDetailDialog(
 ) {
     val nf = NumberFormat.getIntegerInstance()
     var confirmDelete by remember { mutableStateOf(false) }
+    val lapSummary = remember(walk.id, walk.points.size) {
+        RouteLapAnalyzer.analyze(walk.points)
+    }
+    // 0 means "All rounds"; > 0 highlights that specific round number
+    var selectedLapNumber by remember(walk.id) { mutableIntStateOf(0) }
     val prettyDate = remember(walk.date) {
         runCatching {
             LocalDate.parse(walk.date)
@@ -352,20 +466,87 @@ fun RouteDetailDialog(
                     .background(TrailPalette.DayMapCanvas)
             ) {
                 if (walk.points.size >= 2) {
+                    val activeLapFilter = selectedLapNumber.takeIf { it > 0 }
                     RoutePathThumbnail(
                         points = walk.points,
+                        lapSummary = lapSummary,
+                        selectedLapNumber = activeLapFilter,
                         modifier = Modifier.fillMaxSize()
                     )
                     OsmRouteMapView(
                         points = walk.points,
+                        lapSummary = lapSummary,
+                        selectedLapNumber = activeLapFilter,
                         interactive = true,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     RoutePathThumbnail(
                         points = walk.points,
+                        lapSummary = lapSummary,
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+            }
+
+            if (lapSummary.laps.size >= 2) {
+                Spacer(modifier = Modifier.height(12.dp))
+                val isDark = TrailPalette.isDark
+                val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val allSelected = selectedLapNumber == 0
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (allSelected) TrailPalette.InkPrimary else TrailPalette.StoneSurface)
+                            .clickable { selectedLapNumber = 0 }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "All (${lapSummary.completedRounds} rounds)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (allSelected) TrailPalette.PuttyGround else TrailPalette.InkPrimary
+                        )
+                    }
+                    lapSummary.laps.forEachIndexed { idx, lap ->
+                        val active = selectedLapNumber == lap.lapNumber
+                        val dotColor = Color(AndroidColor.parseColor(ringHexes[idx % ringHexes.size]))
+                        val label = if (lap.isComplete) {
+                            "R${lap.lapNumber} · ${lap.distanceMeters.toInt()}m"
+                        } else {
+                            "Tail · ${lap.distanceMeters.toInt()}m"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) TrailPalette.InkPrimary else TrailPalette.StoneSurface)
+                                .clickable {
+                                    selectedLapNumber = if (active) 0 else lap.lapNumber
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) TrailPalette.PuttyGround else TrailPalette.InkPrimary
+                            )
+                        }
+                    }
                 }
             }
 
@@ -400,8 +581,12 @@ fun RouteDetailDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    MinimalMetric(paceText, "Avg pace")
-                    MinimalMetric(if (speedKmh > 0.0) "%.1f km/h".format(speedKmh) else "—", "Avg speed")
+                    if (lapSummary.completedRounds >= 1) {
+                        MinimalMetric("${lapSummary.completedRounds}", if (lapSummary.completedRounds == 1) "Round" else "Rounds")
+                    } else {
+                        MinimalMetric(paceText, "Avg pace")
+                    }
+                    MinimalMetric(if (lapSummary.completedRounds >= 1) paceText else (if (speedKmh > 0.0) "%.1f km/h".format(speedKmh) else "—"), if (lapSummary.completedRounds >= 1) "Avg pace" else "Avg speed")
                     MinimalMetric("${walk.points.size} pts", "GPS trace")
                 }
             }
@@ -552,12 +737,17 @@ private fun ensureOsmConfigured(context: Context) {
 @Composable
 fun OsmRouteMapView(
     points: List<RoutePoint>,
+    lapSummary: RouteLapSummary? = null,
+    selectedLapNumber: Int? = null,
     interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = TrailPalette.isDark
+    val analyzed = remember(points, lapSummary) {
+        lapSummary ?: RouteLapAnalyzer.analyze(points)
+    }
     val darkTileFilter = remember {
         // Luminance invert keeping natural green parks, amber roads, and blue water on charcoal ground
         ColorMatrixColorFilter(
@@ -626,21 +816,63 @@ fun OsmRouteMapView(
             val casingHex = if (isDark) "#161513" else "#FAF8F2"
             val routeHex = if (isDark) "#E8643D" else "#D9441A"
             val startHex = if (isDark) "#42B87D" else "#156B41"
+            val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
 
-            val casingLine = Polyline().apply {
-                setPoints(geoPoints)
-                outlinePaint.color = AndroidColor.parseColor(casingHex)
-                outlinePaint.strokeWidth = 17f
-                outlinePaint.isAntiAlias = true
+            val lapsToRender = analyzed.laps.filter { it.points.size >= 2 }
+            if (lapsToRender.size >= 2) {
+                val centerLane = (lapsToRender.size - 1) / 2.0
+                val laneStepMeters = 2.6
+                val laneLines = lapsToRender.mapIndexed { idx, lap ->
+                    val shifted = offsetGeoPoints(
+                        points = lap.points,
+                        lateralMeters = (idx - centerLane) * laneStepMeters
+                    )
+                    val focused = selectedLapNumber == null || selectedLapNumber == lap.lapNumber
+                    val hexColor = AndroidColor.parseColor(ringHexes[idx % ringHexes.size])
+                    Triple(lap, shifted, focused to hexColor)
+                }
+
+                // Draw unfocused laps underneath first, focused laps on top
+                val orderedLanes = laneLines.sortedBy { if (it.third.first) 1 else 0 }
+                orderedLanes.forEach { (lap, laneGeoPoints, focusColor) ->
+                    val (focused, baseRgb) = focusColor
+                    val alpha = if (focused) 245 else 72
+                    val argb = (alpha shl 24) or (baseRgb and 0x00FFFFFF)
+                    val casingAlpha = if (focused) 210 else 45
+                    val casingRgb = AndroidColor.parseColor(casingHex)
+                    val casingArgb = (casingAlpha shl 24) or (casingRgb and 0x00FFFFFF)
+
+                    val casingLine = Polyline().apply {
+                        setPoints(laneGeoPoints)
+                        outlinePaint.color = casingArgb
+                        outlinePaint.strokeWidth = if (selectedLapNumber == lap.lapNumber) 18f else 13f
+                        outlinePaint.isAntiAlias = true
+                    }
+                    val coreLine = Polyline().apply {
+                        setPoints(laneGeoPoints)
+                        outlinePaint.color = argb
+                        outlinePaint.strokeWidth = if (selectedLapNumber == lap.lapNumber) 11f else 7.5f
+                        outlinePaint.isAntiAlias = true
+                    }
+                    view.overlays.add(casingLine)
+                    view.overlays.add(coreLine)
+                }
+            } else {
+                val casingLine = Polyline().apply {
+                    setPoints(geoPoints)
+                    outlinePaint.color = AndroidColor.parseColor(casingHex)
+                    outlinePaint.strokeWidth = 17f
+                    outlinePaint.isAntiAlias = true
+                }
+                val coreLine = Polyline().apply {
+                    setPoints(geoPoints)
+                    outlinePaint.color = AndroidColor.parseColor(routeHex)
+                    outlinePaint.strokeWidth = 10f
+                    outlinePaint.isAntiAlias = true
+                }
+                view.overlays.add(casingLine)
+                view.overlays.add(coreLine)
             }
-            val coreLine = Polyline().apply {
-                setPoints(geoPoints)
-                outlinePaint.color = AndroidColor.parseColor(routeHex)
-                outlinePaint.strokeWidth = 10f
-                outlinePaint.isAntiAlias = true
-            }
-            view.overlays.add(casingLine)
-            view.overlays.add(coreLine)
 
             if (geoPoints.isNotEmpty()) {
                 val dotSizePx = (14 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
@@ -697,6 +929,36 @@ fun OsmRouteMapView(
             view.invalidate()
         }
     )
+}
+
+private fun offsetGeoPoints(
+    points: List<RoutePoint>,
+    lateralMeters: Double
+): List<GeoPoint> {
+    if (points.size < 2 || lateralMeters == 0.0) {
+        return points.map { GeoPoint(it.lat, it.lng) }
+    }
+    val cosLat = cos(Math.toRadians(points.first().lat)).coerceAtLeast(0.2)
+    val metersPerDegLat = 111_320.0
+    val metersPerDegLng = 111_320.0 * cosLat
+
+    return points.mapIndexed { idx, cur ->
+        val prev = points[(idx - 1).coerceAtLeast(0)]
+        val next = points[(idx + 1).coerceAtMost(points.lastIndex)]
+        val eastM = (next.lng - prev.lng) * metersPerDegLng
+        val northM = (next.lat - prev.lat) * metersPerDegLat
+        val len = hypot(eastM, northM)
+        if (len < 0.05) {
+            GeoPoint(cur.lat, cur.lng)
+        } else {
+            val nEast = -northM / len
+            val nNorth = eastM / len
+            GeoPoint(
+                cur.lat + (nNorth * lateralMeters) / metersPerDegLat,
+                cur.lng + (nEast * lateralMeters) / metersPerDegLng
+            )
+        }
+    }
 }
 
 fun formatTimeRange(startMs: Long, endMs: Long): String {

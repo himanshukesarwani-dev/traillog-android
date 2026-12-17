@@ -47,11 +47,10 @@ import com.traillog.steps.data.WeeklyDayRow
 import com.traillog.steps.data.WeeklySummary
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -90,12 +89,11 @@ fun OverviewScreen(
     val activeWeek = weeks.getOrNull(clampedWeekIdx)
 
     val weekTrendBars = remember(weeks, today) {
-        val thisWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val byStart = weeks.associateBy { it.weekStart }
+        val byEnd = weeks.associateBy { it.weekEnd }
         (5L downTo 0L).map { offset ->
-            val ws = thisWeekStart.minusWeeks(offset)
-            val total = byStart[ws]?.totalSteps ?: 0
-            val label = if (offset == 0L) "Now" else ws.format(rangeFmt)
+            val windowEnd = today.minusDays(offset * 7L)
+            val total = byEnd[windowEnd]?.totalSteps ?: 0
+            val label = if (offset == 0L) "Last 7d" else windowEnd.format(rangeFmt)
             TrendBarItem(label = label, value = total, highlight = offset == 0L)
         }
     }
@@ -205,7 +203,7 @@ fun OverviewScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Week",
+                        text = if (clampedWeekIdx == 0) "Last 7 Days" else "7-Day Window",
                         style = MaterialTheme.typography.headlineSmall,
                         color = TrailPalette.InkPrimary
                     )
@@ -220,7 +218,7 @@ fun OverviewScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                                contentDescription = "Previous week",
+                                contentDescription = "Previous 7 days",
                                 tint = if (clampedWeekIdx < weeks.lastIndex) TrailPalette.InkPrimary else TrailPalette.InkDisabled
                             )
                         }
@@ -234,7 +232,7 @@ fun OverviewScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                contentDescription = "Next week",
+                                contentDescription = "Next 7 days",
                                 tint = if (clampedWeekIdx > 0) TrailPalette.InkPrimary else TrailPalette.InkDisabled
                             )
                         }
@@ -253,7 +251,7 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = activeWeek.label,
+                        text = "${activeWeek.activeDays} active days · ${nf.format(activeWeek.dailyAverage)} avg/day",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TrailPalette.InkSecondary
                     )
@@ -265,7 +263,7 @@ fun OverviewScreen(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                MinimalWeekBars(days = activeWeek.days, dailyGoal = dailyGoal)
+                MinimalWeekBars(days = activeWeek.days, dailyGoal = dailyGoal, today = today)
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,7 +290,7 @@ fun OverviewScreen(
             }
         }
 
-        // 3. Week Trend
+        // 3. 7-Day Trend
         item(key = "week_trend_section") {
             SectionSpacerDivider()
 
@@ -301,13 +299,13 @@ fun OverviewScreen(
             val weekDeltaText = formatDeltaCaption(
                 current = currentWeekTotal,
                 previous = prevWeekTotal,
-                unit = "last wk",
+                unit = "prior 7d",
                 dailyAvg = weeks.firstOrNull()?.dailyAverage ?: 0,
                 nf = nf
             )
 
             Text(
-                text = "Week Trend",
+                text = "7-Day Trend",
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
@@ -740,11 +738,11 @@ private fun AnalyticsMetric(value: String, label: String) {
 @Composable
 private fun MinimalWeekBars(
     days: List<WeeklyDayRow>,
-    dailyGoal: Int
+    dailyGoal: Int,
+    today: LocalDate
 ) {
     val maxSteps = max(dailyGoal, days.maxOfOrNull { it.steps } ?: dailyGoal).coerceAtLeast(1)
     val goalRatio = (dailyGoal.toFloat() / maxSteps).coerceIn(0.1f, 1f)
-    val shortDay = listOf("M", "T", "W", "T", "F", "S", "S")
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -793,12 +791,13 @@ private fun MinimalWeekBars(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            shortDay.forEach { label ->
+            days.forEach { day ->
+                val label = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = TrailPalette.InkSecondary
+                        color = if (day.date == today) TrailPalette.Vermilion else TrailPalette.InkSecondary
                     )
                 }
             }
