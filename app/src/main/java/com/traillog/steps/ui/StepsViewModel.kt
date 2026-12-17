@@ -76,6 +76,9 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     private val _leaderboard = MutableStateFlow<List<LeaderboardEntry>>(emptyList())
     val leaderboard: StateFlow<List<LeaderboardEntry>> = _leaderboard.asStateFlow()
 
+    private val _leaderboardsByGroup = MutableStateFlow<Map<String, List<LeaderboardEntry>>>(emptyMap())
+    val leaderboardsByGroup: StateFlow<Map<String, List<LeaderboardEntry>>> = _leaderboardsByGroup.asStateFlow()
+
     private val _leaderboardPeriod = MutableStateFlow(LeaderboardPeriod.TODAY)
     val leaderboardPeriod: StateFlow<LeaderboardPeriod> = _leaderboardPeriod.asStateFlow()
 
@@ -228,6 +231,9 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                     _selectedGroup.value = target
                     if (target != null) {
                         loadLeaderboardForGroup(cfg, target.id, _leaderboardPeriod.value)
+                        list.filter { it.id != target.id }.forEach { other ->
+                            loadLeaderboardForGroup(cfg, other.id, _leaderboardPeriod.value)
+                        }
                     } else {
                         _leaderboard.value = emptyList()
                     }
@@ -286,6 +292,9 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectGroup(group: SocialGroup) {
         _selectedGroup.value = group
+        _leaderboardsByGroup.value[group.id]?.let { cached ->
+            _leaderboard.value = cached
+        }
         val cfg = repository.cloudConfig.value
         if (!cfg.isConfigured) return
         viewModelScope.launch {
@@ -305,6 +314,9 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             _syncBusy.value = true
             _syncError.value = null
             loadLeaderboardForGroup(cfg, group.id, period)
+            _groups.value.filter { it.id != group.id }.forEach { other ->
+                loadLeaderboardForGroup(cfg, other.id, period)
+            }
             _syncBusy.value = false
         }
     }
@@ -536,7 +548,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                 startDate = start,
                 endDate = end
             )
-            _leaderboard.value = rows.map { row ->
+            val hydrated = rows.map { row ->
                 if (row.isMe && localOwnRoutes.isNotEmpty() && row.routeCount == 0) {
                     val latest = localOwnRoutes.first()
                     row.copy(
@@ -547,6 +559,10 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     row
                 }
+            }
+            _leaderboardsByGroup.value = _leaderboardsByGroup.value + (groupId to hydrated)
+            if (_selectedGroup.value?.id == groupId) {
+                _leaderboard.value = hydrated
             }
             _lastSyncEpochMs.value = System.currentTimeMillis()
         }.onFailure { err ->

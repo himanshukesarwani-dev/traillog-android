@@ -124,6 +124,8 @@ fun RoutePathThumbnail(
     points: List<RoutePoint>,
     lapSummary: RouteLapSummary? = null,
     selectedLapNumber: Int? = null,
+    strokeColorOverride: Color? = null,
+    cornerRadiusDp: Int = 16,
     modifier: Modifier = Modifier
 ) {
     val analyzed = remember(points, lapSummary) {
@@ -131,7 +133,7 @@ fun RoutePathThumbnail(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(cornerRadiusDp.dp))
             .background(TrailPalette.DayMapCanvas),
         contentAlignment = Alignment.Center
     ) {
@@ -144,7 +146,7 @@ fun RoutePathThumbnail(
         } else {
             val isDark = TrailPalette.isDark
             val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
-            val routeColor = TrailPalette.VermilionRoute
+            val routeColor = strokeColorOverride ?: TrailPalette.VermilionRoute
             val startColor = TrailPalette.InkPrimary
             val strokeRingColor = TrailPalette.StoneElevated
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -185,7 +187,8 @@ fun RoutePathThumbnail(
                     val stepPx = if (isCompactThumb) 1.0.dp.toPx() else 2.2.dp.toPx()
                     lapsToDraw.forEachIndexed { idx, lap ->
                         val isFocused = selectedLapNumber == null || selectedLapNumber == lap.lapNumber
-                        val baseColor = Color(AndroidColor.parseColor(ringHexes[idx % ringHexes.size]))
+                        val baseColor = strokeColorOverride
+                            ?: Color(AndroidColor.parseColor(ringHexes[idx % ringHexes.size]))
                         val color = if (isFocused) baseColor else baseColor.copy(alpha = 0.22f)
                         val strokeWidth = when {
                             isCompactThumb -> 2.0.dp.toPx()

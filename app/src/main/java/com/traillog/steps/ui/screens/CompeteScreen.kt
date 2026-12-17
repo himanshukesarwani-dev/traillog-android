@@ -1,7 +1,9 @@
 package com.traillog.steps.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +22,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -34,9 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +59,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.traillog.steps.data.CloudConfig
 import com.traillog.steps.data.LeaderboardEntry
@@ -58,6 +73,7 @@ import com.traillog.steps.ui.LeaderboardPeriod
 import com.traillog.steps.ui.components.RoutePathThumbnail
 import com.traillog.steps.ui.components.generateQrBitmap
 import com.traillog.steps.ui.theme.TrailPalette
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 @Composable
@@ -66,6 +82,7 @@ fun CompeteScreen(
     groups: List<SocialGroup>,
     selectedGroup: SocialGroup?,
     leaderboard: List<LeaderboardEntry>,
+    leaderboardsByGroup: Map<String, List<LeaderboardEntry>> = emptyMap(),
     period: LeaderboardPeriod,
     syncError: String?,
     onStartPolling: () -> Unit,
@@ -92,6 +109,7 @@ fun CompeteScreen(
     }
 
     val nf = NumberFormat.getIntegerInstance()
+    val scope = rememberCoroutineScope()
 
     if (!cloudConfig.isConfigured) {
         Column(
@@ -152,345 +170,501 @@ fun CompeteScreen(
         return
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-    ) {
-        item {
+    Column(modifier = modifier.fillMaxSize()) {
+        // Quiet monochrome utility strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${cloudConfig.athleteName.ifBlank { "Athlete" }} · Edit",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenCloudSetup)
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = TrailPalette.StoneSurface,
+                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenJoinGroup)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Join",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TrailPalette.InkPrimary
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = TrailPalette.StoneElevated,
+                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenCreateGroup)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "+ New",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TrailPalette.InkPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!syncError.isNullOrBlank()) {
+            Text(
+                text = syncError,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.CrimsonError,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+        }
+
+        if (groups.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "No rooms yet",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TrailPalette.InkPrimary
+                )
+                Text(
+                    text = "Create a private room or scan a friend's QR to see steps and live routes together.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = onOpenCreateGroup,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TrailPalette.InkPrimary,
+                        contentColor = TrailPalette.PuttyGround
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                ) {
+                    Text("Create Room", style = MaterialTheme.typography.labelLarge)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onScanQrToJoin,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TrailPalette.StoneElevated,
+                            contentColor = TrailPalette.InkPrimary
+                        ),
+                        border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Text("Scan QR", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Button(
+                        onClick = onOpenJoinGroup,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TrailPalette.StoneSurface,
+                            contentColor = TrailPalette.InkPrimary
+                        ),
+                        border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Text("Enter Code", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            return@Column
+        }
+
+        val initialIdx = remember(groups.size) {
+            val selId = selectedGroup?.id
+            groups.indexOfFirst { it.id == selId }.coerceAtLeast(0)
+        }
+        val roomPagerState = rememberPagerState(
+            initialPage = initialIdx,
+            pageCount = { groups.size }
+        )
+
+        LaunchedEffect(roomPagerState.settledPage, groups) {
+            val target = groups.getOrNull(roomPagerState.settledPage)
+            if (target != null && target.id != selectedGroup?.id) {
+                onSelectGroup(target)
+            }
+        }
+
+        LaunchedEffect(selectedGroup?.id, groups) {
+            val targetIdx = groups.indexOfFirst { it.id == selectedGroup?.id }
+            if (targetIdx >= 0 && targetIdx != roomPagerState.currentPage && !roomPagerState.isScrollInProgress) {
+                roomPagerState.animateScrollToPage(targetIdx)
+            }
+        }
+
+        if (groups.size > 1) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                groups.forEach { group ->
-                    val active = selectedGroup?.id == group.id
-                    Box(
+                groups.forEachIndexed { idx, group ->
+                    val active = roomPagerState.currentPage == idx
+                    Column(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) TrailPalette.InkPrimary else TrailPalette.StoneSurface)
+                            .clip(RoundedCornerShape(8.dp))
                             .semantics {
                                 role = Role.Tab
                                 selected = active
                             }
-                            .clickable { onSelectGroup(group) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center
+                            .clickable {
+                                scope.launch { roomPagerState.animateScrollToPage(idx) }
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = group.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (active) TrailPalette.PuttyGround else TrailPalette.InkPrimary
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) TrailPalette.InkPrimary else TrailPalette.InkSecondary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) TrailPalette.InkPrimary else Color.Transparent)
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TrailPalette.Vermilion)
-                        .clickable(onClick = onOpenCreateGroup)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "+ New Room",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TrailPalette.OnVermilion
-                    )
-                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        }
+
+        HorizontalPager(
+            state = roomPagerState,
+            beyondViewportPageCount = 1,
+            pageSpacing = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) { pageIdx ->
+            val group = groups[pageIdx]
+            val pageRows = leaderboardsByGroup[group.id]
+                ?: if (selectedGroup?.id == group.id) leaderboard else emptyList()
+            val totalPaths = pageRows.sumOf { it.routeCount }
+            val liveWalkers = pageRows.count { it.isLiveWalking }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
             ) {
-                Text(
-                    text = "Showing as ${cloudConfig.athleteName.ifBlank { "Athlete" }}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TrailPalette.InkSecondary
-                )
-                Text(
-                    text = "Edit name",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TrailPalette.Vermilion,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenCloudSetup)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        if (!syncError.isNullOrBlank()) {
-            item {
-                Text(
-                    text = syncError,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TrailPalette.CrimsonError,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-        }
-
-        val group = selectedGroup
-        if (group == null) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "No rooms yet",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TrailPalette.InkPrimary
-                    )
-                    Text(
-                        text = "Create a room or scan a friend's QR code to compete live.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Button(
-                        onClick = onOpenCreateGroup,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = TrailPalette.Vermilion,
-                            contentColor = TrailPalette.OnVermilion
-                        ),
+                item {
+                    // Calm Pinterest editorial room summary card
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
-                    ) {
-                        Text("Create Room", style = MaterialTheme.typography.labelLarge)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onScanQrToJoin,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TrailPalette.InkPrimary,
-                                contentColor = TrailPalette.PuttyGround
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                        ) {
-                            Text("Scan QR", style = MaterialTheme.typography.labelLarge)
-                        }
-                        Button(
-                            onClick = onOpenJoinGroup,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TrailPalette.StoneSurface,
-                                contentColor = TrailPalette.InkPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                        ) {
-                            Text("Enter Code", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        } else {
-            item {
-                Column(modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)) {
-                    Text(
-                        text = group.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TrailPalette.InkPrimary
-                    )
-                    Text(
-                        text = "Live · ${group.memberCount} member${if (group.memberCount == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { onOpenRoomInviteQr(group) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TrailPalette.Vermilion,
-                                contentColor = TrailPalette.OnVermilion
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 54.dp)
-                        ) {
-                            Text("Invite QR / Link", style = MaterialTheme.typography.labelLarge)
-                        }
-                        Button(
-                            onClick = onOpenJoinGroup,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TrailPalette.InkPrimary,
-                                contentColor = TrailPalette.PuttyGround
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 54.dp)
-                        ) {
-                            Text("Join Room", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-
-                // Segmented Today / This Week toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TrailPalette.StoneSurface)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    LeaderboardPeriod.entries.forEach { tab ->
-                        val active = period == tab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (active) TrailPalette.InkPrimary else Color.Transparent)
-                                .semantics {
-                                    role = Role.Tab
-                                    selected = active
-                                }
-                                .clickable { onSelectPeriod(tab) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) TrailPalette.PuttyGround else TrailPalette.InkSecondary
-                            )
-                        }
-                    }
-                }
-                val totalPaths = leaderboard.sumOf { it.routeCount }
-                val liveWalkers = leaderboard.count { it.isLiveWalking }
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val summaryLabel = buildString {
-                        append("$totalPaths ${if (totalPaths == 1) "path" else "paths"} in room")
-                        if (liveWalkers > 0) {
-                            append(" · $liveWalkers live")
-                        }
-                    }
-                    Text(
-                        text = summaryLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Text(
-                        text = "Room Map",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TrailPalette.Vermilion,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenRoomMap)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-            }
-
-            itemsIndexed(leaderboard, key = { _, row -> row.deviceId }) { idx, row ->
-                val rank = idx + 1
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectMember(row) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 15.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(TrailPalette.StoneSurface)
+                            .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(22.dp))
+                            .padding(18.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Text(
-                                text = rank.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TrailPalette.InkSecondary,
-                                modifier = Modifier.width(28.dp)
-                            )
                             Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = group.name,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = TrailPalette.InkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = row.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (row.isMe) TrailPalette.Vermilion else TrailPalette.InkPrimary
+                                        text = "${group.memberCount} ${if (group.memberCount == 1) "member" else "members"} · $totalPaths ${if (totalPaths == 1) "path" else "paths"}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TrailPalette.InkSecondary
                                     )
-                                    if (row.isLiveWalking) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(TrailPalette.VermilionTint)
-                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    if (liveWalkers > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(TrailPalette.Vermilion)
+                                            )
                                             Text(
-                                                text = "Live",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TrailPalette.Vermilion
+                                                text = "$liveWalkers live",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = TrailPalette.InkPrimary
                                             )
                                         }
                                     }
                                 }
-                                val pathText = "${row.routeCount} ${if (row.routeCount == 1) "path" else "paths"}"
-                                Text(
-                                    text = "%.1f km · %s".format(row.totalMeters / 1000.0, pathText),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TrailPalette.InkSecondary
-                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = TrailPalette.StoneElevated,
+                                border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onOpenRoomInviteQr(group) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.QrCode2,
+                                        contentDescription = "Invite QR",
+                                        tint = TrailPalette.InkPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
 
-                        if (row.previewPoints.size >= 2) {
-                            RoutePathThumbnail(
-                                points = row.previewPoints,
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = TrailPalette.RuleLine)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Tonal period capsule (zero blinding white slab)
+                            Row(
                                 modifier = Modifier
-                                    .padding(end = 12.dp)
-                                    .size(42.dp)
-                            )
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(TrailPalette.PuttyGround)
+                                    .border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(999.dp))
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                LeaderboardPeriod.entries.forEach { tab ->
+                                    val active = period == tab
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (active) TrailPalette.StoneElevated else Color.Transparent)
+                                            .then(
+                                                if (active) {
+                                                    Modifier.border(1.dp, TrailPalette.RuleLine, RoundedCornerShape(999.dp))
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .semantics {
+                                                role = Role.Tab
+                                                selected = active
+                                            }
+                                            .clickable { onSelectPeriod(tab) }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (active) TrailPalette.InkPrimary else TrailPalette.InkSecondary
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = TrailPalette.StoneElevated,
+                                border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onOpenRoomMap)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Map,
+                                        contentDescription = null,
+                                        tint = TrailPalette.InkPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Room Map",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TrailPalette.InkPrimary
+                                    )
+                                }
+                            }
                         }
 
-                        Text(
-                            text = nf.format(row.totalSteps),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = TrailPalette.InkPrimary
-                        )
+                        if (groups.size > 1) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                groups.forEachIndexed { dotIdx, _ ->
+                                    val isCurrent = pageIdx == dotIdx
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 3.dp)
+                                            .width(if (isCurrent) 18.dp else 5.dp)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isCurrent) TrailPalette.InkPrimary else TrailPalette.InkDisabled)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    HorizontalDivider(color = TrailPalette.RuleLine)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                itemsIndexed(pageRows, key = { _, row -> "${group.id}:${row.deviceId}" }) { idx, row ->
+                    val rank = idx + 1
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectMember(row) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 15.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = rank.toString(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (rank == 1) TrailPalette.InkPrimary else TrailPalette.InkDisabled,
+                                    modifier = Modifier.width(26.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = buildAnnotatedString {
+                                                append(row.displayName)
+                                                if (row.isMe) {
+                                                    withStyle(SpanStyle(color = TrailPalette.InkSecondary, fontWeight = FontWeight.Normal)) {
+                                                        append(" · you")
+                                                    }
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = TrailPalette.InkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (row.isLiveWalking) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(TrailPalette.Vermilion)
+                                                )
+                                                Text(
+                                                    text = "Live",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TrailPalette.Vermilion
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val pathText = "${row.routeCount} ${if (row.routeCount == 1) "path" else "paths"}"
+                                    Text(
+                                        text = "%.1f km · %s".format(row.totalMeters / 1000.0, pathText),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TrailPalette.InkSecondary
+                                    )
+                                }
+                            }
+
+                            if (row.previewPoints.size >= 2) {
+                                RoutePathThumbnail(
+                                    points = row.previewPoints,
+                                    strokeColorOverride = if (row.isLiveWalking) {
+                                        TrailPalette.Vermilion
+                                    } else {
+                                        TrailPalette.InkPrimary.copy(alpha = 0.85f)
+                                    },
+                                    cornerRadiusDp = 10,
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(40.dp)
+                                )
+                            }
+
+                            Text(
+                                text = nf.format(row.totalSteps),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = TrailPalette.InkPrimary
+                            )
+                        }
+                        HorizontalDivider(color = TrailPalette.RuleLine.copy(alpha = 0.65f))
+                    }
                 }
             }
         }

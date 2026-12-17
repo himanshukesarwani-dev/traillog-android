@@ -182,6 +182,7 @@ private fun TrailLogRoot(
     val groups by viewModel.groups.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
     val leaderboard by viewModel.leaderboard.collectAsState()
+    val leaderboardsByGroup by viewModel.leaderboardsByGroup.collectAsState()
     val leaderboardPeriod by viewModel.leaderboardPeriod.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
     val pendingInviteCode by viewModel.pendingInviteCode.collectAsState()
@@ -544,6 +545,7 @@ private fun TrailLogRoot(
                     groups = groups,
                     selectedGroup = selectedGroup,
                     leaderboard = leaderboard,
+                    leaderboardsByGroup = leaderboardsByGroup,
                     period = leaderboardPeriod,
                     syncError = syncError,
                     onStartPolling = { viewModel.startRealtimeLeaderboardPolling() },
