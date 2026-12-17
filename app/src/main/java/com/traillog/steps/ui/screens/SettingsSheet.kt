@@ -134,9 +134,9 @@ fun SettingsSheet(
             HorizontalDivider(color = TrailPalette.RuleLine)
 
             SettingsRow(
-                label = "Rooms Sync",
-                value = if (cloudConfig.isConfigured) cloudConfig.athleteName else "Connect",
-                valueColor = if (cloudConfig.isConfigured) TrailPalette.ForestGreen else TrailPalette.Vermilion,
+                label = "Name",
+                value = if (cloudConfig.isConfigured) cloudConfig.athleteName else "Set Name",
+                valueColor = TrailPalette.Vermilion,
                 onClick = {
                     onDismiss()
                     onOpenCloudSetup()

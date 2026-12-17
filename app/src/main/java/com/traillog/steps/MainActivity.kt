@@ -703,7 +703,7 @@ private fun TrailLogRoot(
                     if (!pendingInviteCode.isNullOrBlank()) {
                         showJoinGroupSheet = true
                     } else {
-                        scope.launch { snackbarHostState.showSnackbar("Cloud sync updated") }
+                        scope.launch { snackbarHostState.showSnackbar("Name updated") }
                     }
                 }
             }

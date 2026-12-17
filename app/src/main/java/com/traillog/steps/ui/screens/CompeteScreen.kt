@@ -667,6 +667,7 @@ fun CloudSetupSheet(
     var athleteName by remember(currentConfig.athleteName) { mutableStateOf(currentConfig.athleteName) }
     var supabaseUrl by remember(currentConfig.supabaseUrl) { mutableStateOf(currentConfig.supabaseUrl) }
     var supabaseKey by remember(currentConfig.supabaseAnonKey) { mutableStateOf(currentConfig.supabaseAnonKey) }
+    var showServerFields by remember(currentConfig.isConfigured) { mutableStateOf(!currentConfig.isConfigured) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -681,13 +682,13 @@ fun CloudSetupSheet(
                 .imePadding()
         ) {
             Text(
-                text = "Rooms Cloud Sync",
+                text = "Your Name",
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Run supabase/schema.sql in Supabase once, then enter your URL & key.",
+                text = "Shown to friends on your room leaderboards.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
@@ -695,26 +696,39 @@ fun CloudSetupSheet(
             OutlinedTextField(
                 value = athleteName,
                 onValueChange = { athleteName = it },
-                label = { Text("Your name") },
+                label = { Text("Name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = supabaseUrl,
-                onValueChange = { supabaseUrl = it },
-                label = { Text("Supabase URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = supabaseKey,
-                onValueChange = { supabaseKey = it },
-                label = { Text("Supabase Anon Key") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (showServerFields) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = supabaseUrl,
+                    onValueChange = { supabaseUrl = it },
+                    label = { Text("Sync URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = supabaseKey,
+                    onValueChange = { supabaseKey = it },
+                    label = { Text("Sync Key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Custom server settings",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TrailPalette.InkSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showServerFields = true }
+                        .padding(vertical = 6.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(18.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
