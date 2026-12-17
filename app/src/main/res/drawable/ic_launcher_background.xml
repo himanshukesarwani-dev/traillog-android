@@ -5,19 +5,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Dark warm charcoal studio ground (#161513) matching app theme -->
     <path
-        android:fillColor="#161513"
+        android:fillColor="#151316"
         android:pathData="M0,0h108v108h-108z" />
-
-    <!-- Subtle elevated charcoal field (#1D1B18) -->
-    <path
-        android:fillColor="#1D1B18"
-        android:pathData="M54,14 A40,40 0 1,1 53.99,14 Z" />
-
-    <!-- Hairline topographic reference ring (#2D2A26) -->
-    <path
-        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z"
-        android:strokeColor="#2D2A26"
-        android:strokeWidth="1.2" />
 </vector>
