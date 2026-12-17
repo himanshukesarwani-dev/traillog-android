@@ -661,4 +661,30 @@ class TrackingAccuracyTest {
             com.traillog.steps.ui.screens.formatCalendarSelectedDateLabel(today.minusDays(2), today)
         )
     }
+
+    @Test
+    fun monthGoalSummaryCountsHitAndMissedDaysUpToToday() {
+        val today = LocalDate.of(2026, 12, 17)
+        val dec = java.time.YearMonth.of(2026, 12)
+        val entries = (1..17).map { d ->
+            DailyStepEntry(
+                date = dec.atDay(d).toString(),
+                steps = if (d <= 10) 8500 else 5000,
+                note = "",
+                tag = WalkTag.NONE,
+                updatedAt = ""
+            )
+        }.associateBy { it.date }
+
+        val decSummary = com.traillog.steps.ui.screens.computeMonthGoalSummary(dec, entries, 8000, today)
+        assertEquals(17, decSummary.elapsedDays)
+        assertEquals(10, decSummary.goalsHit)
+        assertEquals(7, decSummary.goalsMissed)
+
+        val nov = java.time.YearMonth.of(2026, 11)
+        val novSummary = com.traillog.steps.ui.screens.computeMonthGoalSummary(nov, emptyMap(), 8000, today)
+        assertEquals(30, novSummary.elapsedDays)
+        assertEquals(0, novSummary.goalsHit)
+        assertEquals(30, novSummary.goalsMissed)
+    }
 }

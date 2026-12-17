@@ -81,17 +81,8 @@ fun OverviewScreen(
     val totalSlots = ((startPad + daysInMonth + 6) / 7) * 7
     val rowsCount = totalSlots / 7
 
-    val viewedMonthDays = remember(viewedMonth, entryMap, today) {
-        (1..daysInMonth).map { day ->
-            val date = viewedMonth.atDay(day)
-            val steps = if (date.isAfter(today)) 0 else (entryMap[date.toString()]?.steps ?: 0)
-            date to steps
-        }
-    }
-    val viewedMonthTotal = remember(viewedMonthDays) { viewedMonthDays.sumOf { it.second } }
-    val viewedMonthActiveDays = remember(viewedMonthDays) { viewedMonthDays.count { it.second > 0 } }
-    val viewedMonthGoalMet = remember(viewedMonthDays, dailyGoal) {
-        viewedMonthDays.count { it.second >= dailyGoal }
+    val monthSummary = remember(viewedMonth, entryMap, dailyGoal, today) {
+        computeMonthGoalSummary(viewedMonth, entryMap, dailyGoal, today)
     }
 
     val selectedKey = selectedDate.toString()
@@ -131,7 +122,7 @@ fun OverviewScreen(
                         color = TrailPalette.InkPrimary
                     )
                     Text(
-                        text = "${nf.format(viewedMonthTotal)} steps · $viewedMonthActiveDays days · $viewedMonthGoalMet goals",
+                        text = "${nf.format(monthSummary.totalSteps)} steps · ${nf.format(dailyGoal)}/day goal",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TrailPalette.InkSecondary
                     )
@@ -178,6 +169,26 @@ fun OverviewScreen(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MonthGoalPill(
+                    count = monthSummary.goalsHit,
+                    label = "On target",
+                    accentColor = TrailPalette.Vermilion,
+                    modifier = Modifier.weight(1f)
+                )
+                MonthGoalPill(
+                    count = monthSummary.goalsMissed,
+                    label = "Missed",
+                    accentColor = TrailPalette.InkPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier
@@ -429,6 +440,82 @@ private fun GoalStreakCard(
                     }
                 }
             }
+        }
+    }
+}
+
+internal data class MonthGoalSummary(
+    val totalSteps: Int,
+    val elapsedDays: Int,
+    val goalsHit: Int,
+    val goalsMissed: Int
+)
+
+internal fun computeMonthGoalSummary(
+    month: YearMonth,
+    entryMap: Map<String, DailyStepEntry>,
+    dailyGoal: Int,
+    today: LocalDate = LocalDate.now()
+): MonthGoalSummary {
+    val safeGoal = dailyGoal.coerceAtLeast(1)
+    var totalSteps = 0
+    var elapsedDays = 0
+    var goalsHit = 0
+    for (day in 1..month.lengthOfMonth()) {
+        val date = month.atDay(day)
+        if (date.isAfter(today)) continue
+        elapsedDays++
+        val steps = entryMap[date.toString()]?.steps ?: 0
+        totalSteps += steps
+        if (steps >= safeGoal) {
+            goalsHit++
+        }
+    }
+    return MonthGoalSummary(
+        totalSteps = totalSteps,
+        elapsedDays = elapsedDays,
+        goalsHit = goalsHit,
+        goalsMissed = (elapsedDays - goalsHit).coerceAtLeast(0)
+    )
+}
+
+@Composable
+private fun MonthGoalPill(
+    count: Int,
+    label: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val unit = if (count == 1) "day" else "days"
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = TrailPalette.StoneSurface,
+        border = BorderStroke(1.dp, TrailPalette.RuleLine),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = accentColor
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TrailPalette.InkSecondary,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = TrailPalette.InkSecondary
+            )
         }
     }
 }
