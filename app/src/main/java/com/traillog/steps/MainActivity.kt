@@ -314,7 +314,7 @@ private fun TrailLogRoot(
         val shareText = SupabaseSyncClient.buildShareText(group)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Join ${group.name} on TrailLog")
+            putExtra(Intent.EXTRA_SUBJECT, "Join ${group.name} on Walk Karo Doston")
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
         context.startActivity(Intent.createChooser(sendIntent, "Share room invite link"))
@@ -705,7 +705,7 @@ private fun TrailLogRoot(
             onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
             onOpenGoalEditor = { showGoalSheet = true },
             onOpenCloudSetup = { showCloudSetupSheet = true },
-            onExportJson = { jsonExportLauncher.launch("traillog-backup-$todayKey.json") },
+            onExportJson = { jsonExportLauncher.launch("walk-karo-doston-backup-$todayKey.json") },
             onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) }
         )
     }

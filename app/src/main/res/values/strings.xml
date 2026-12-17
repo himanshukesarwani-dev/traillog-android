@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">TrailLog</string>
-    <string name="widget_name">TrailLog Daily Steps</string>
+    <string name="app_name">Walk Karo Doston</string>
+    <string name="widget_name">Walk Karo Doston Steps</string>
     <string name="widget_description">Shows today’s automatic steps, goal progress, and 7-day total without opening the app.</string>
 </resources>

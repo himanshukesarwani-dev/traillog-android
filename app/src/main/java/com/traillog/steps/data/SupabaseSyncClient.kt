@@ -490,10 +490,10 @@ class SupabaseSyncClient {
         fun buildShareText(group: SocialGroup): String {
             val webLink = buildQrPayload(group)
             val appLink = "traillog://join/${group.inviteCode}"
-            return "Join my TrailLog room \"${group.name}\" and compete on the live step leaderboard!\n\n" +
+            return "Join my Walk Karo Doston room \"${group.name}\" and compete on the live leaderboard!\n\n" +
                 "Room Code: ${group.inviteCode}\n" +
                 "Download & Join: $webLink\n" +
-                "Already have TrailLog? $appLink"
+                "Already have Walk Karo Doston? $appLink"
         }
 
         fun buildQrPayload(group: SocialGroup): String =
