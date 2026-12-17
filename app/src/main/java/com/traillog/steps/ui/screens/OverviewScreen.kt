@@ -42,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.WalkSession
@@ -329,34 +331,40 @@ fun OverviewScreen(
                         val slot = weekRow * 7 + col
                         val dayNum = slot - startPad + 1
                         if (dayNum < 1 || dayNum > daysInMonth) {
-                            Box(modifier = Modifier.weight(1f).aspectRatio(1f))
+                            Box(modifier = Modifier.weight(1f).aspectRatio(0.95f))
                         } else {
                             val date = viewedMonth.atDay(dayNum)
                             val isFuture = date.isAfter(today)
                             val isSelected = date == selectedDate
                             val daySteps = entryMap[date.toString()]?.steps ?: 0
                             val goalMet = daySteps >= dailyGoal
-                            val dotColor = when {
-                                isSelected -> TrailPalette.PuttyGround
+                            val stepLabel = if (isFuture) "" else formatCompactCalendarSteps(daySteps)
+                            val stepColor = when {
+                                isSelected -> TrailPalette.PuttyGround.copy(alpha = 0.85f)
                                 isFuture || daySteps == 0 -> Color.Transparent
                                 goalMet -> TrailPalette.Vermilion
-                                else -> TrailPalette.InkDisabled
+                                else -> TrailPalette.InkSecondary
                             }
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
+                                    .aspectRatio(0.95f)
                                     .padding(2.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (isSelected) TrailPalette.InkPrimary else Color.Transparent)
                                     .clickable(enabled = !isFuture) { selectedDate = date },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
                                     Text(
                                         text = dayNum.toString(),
                                         style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 15.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                         ),
                                         color = when {
@@ -365,13 +373,20 @@ fun OverviewScreen(
                                             else -> TrailPalette.InkPrimary
                                         }
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(dotColor)
-                                    )
+                                    if (stepLabel.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            text = stepLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = stepColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Clip
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -705,4 +720,11 @@ private fun DayRowItem(
             color = TrailPalette.InkPrimary
         )
     }
+}
+
+internal fun formatCompactCalendarSteps(steps: Int): String {
+    if (steps <= 0) return ""
+    if (steps < 1_000) return steps.toString()
+    val tenths = (steps + 50) / 100
+    return "${tenths / 10}.${tenths % 10}k"
 }
