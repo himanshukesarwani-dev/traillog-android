@@ -580,4 +580,28 @@ class TrackingAccuracyTest {
         assertEquals(20 * minMs, walk.totalBreakMs)
         assertEquals(60 * minMs, walk.durationMs)
     }
+
+    @Test
+    fun goalDialSpecMapsAndClampsTicksDecreasingLeftIncreasingRight() {
+        val idx5k = com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(5000)
+        val idx6k = com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(6000)
+        val idx8k = com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(8000)
+
+        assertTrue(idx5k < idx6k && idx6k < idx8k)
+        assertEquals(5000, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(idx5k))
+        assertEquals(6000, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(idx6k))
+        assertEquals(8000, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(idx8k))
+
+        // Rounding to nearest 250-step tick and clamping bounds
+        val idxRounded = com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(8150)
+        assertEquals(8250, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(idxRounded))
+        assertEquals(500, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(
+            com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(100)
+        ))
+        assertEquals(30_000, com.traillog.steps.ui.screens.GoalDialSpec.stepsForIndex(
+            com.traillog.steps.ui.screens.GoalDialSpec.nearestIndexForGoal(50_000)
+        ))
+        assertEquals("8k", com.traillog.steps.ui.screens.GoalDialSpec.majorLabelForSteps(8000))
+        assertEquals(null, com.traillog.steps.ui.screens.GoalDialSpec.majorLabelForSteps(8250))
+    }
 }
