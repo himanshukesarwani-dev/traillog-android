@@ -48,6 +48,7 @@ import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.data.WeeklyDayRow
 import com.traillog.steps.data.WeeklySummary
+import com.traillog.steps.ui.components.formatDuration
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -112,31 +113,37 @@ fun OverviewScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        // 1. Calm Goal Streak Card
-        item(key = "streak_section") {
-            GoalStreakCard(
-                analytics = analytics,
-                dailyGoal = dailyGoal,
-                today = today,
-                nf = nf
-            )
-        }
-
-        // 2. Rolling Last 7 Days
+        // 1. Last 7 Days first: what we did in the past week
         if (activeWeek != null) {
             item(key = "week_section") {
-                SectionSpacerDivider()
+                val weekKm = if (activeWeek.totalDistanceMeters > 0.0) {
+                    activeWeek.totalDistanceMeters / 1000.0
+                } else {
+                    (activeWeek.totalSteps * 0.74) / 1000.0
+                }
+                val weekWalkLabel = if (activeWeek.totalDurationMs > 0L) {
+                    formatDuration(activeWeek.totalDurationMs, fallbackMin = 1)
+                } else {
+                    "0m"
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (clampedWeekIdx == 0) "Last 7 Days" else "7-Day Window",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TrailPalette.InkPrimary
-                    )
+                    Column {
+                        Text(
+                            text = if (clampedWeekIdx == 0) "Last 7 Days" else "7-Day Window",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TrailPalette.InkPrimary
+                        )
+                        Text(
+                            text = "${activeWeek.weekStart.format(rangeFmt)} - ${activeWeek.weekEnd.format(rangeFmt)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TrailPalette.InkSecondary
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IconButton(
                             onClick = { if (clampedWeekIdx < weeks.lastIndex) selectedWeekIdx = clampedWeekIdx + 1 },
@@ -170,7 +177,7 @@ fun OverviewScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = nf.format(activeWeek.totalSteps),
@@ -178,21 +185,18 @@ fun OverviewScreen(
                     color = TrailPalette.InkPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "${activeWeek.activeDays} active days · ${nf.format(activeWeek.dailyAverage)} avg/day",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Text(
-                        text = "${activeWeek.weekStart.format(rangeFmt)} - ${activeWeek.weekEnd.format(rangeFmt)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                }
+                Text(
+                    text = "%.1f km · %s walked · %d %s · %d/%d goals".format(
+                        weekKm,
+                        weekWalkLabel,
+                        activeWeek.walks.size,
+                        if (activeWeek.walks.size == 1) "walk" else "walks",
+                        activeWeek.goalMetDays,
+                        7
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary
+                )
 
                 Spacer(modifier = Modifier.height(18.dp))
                 MinimalWeekBars(days = activeWeek.days, dailyGoal = dailyGoal, today = today)
@@ -220,6 +224,19 @@ fun OverviewScreen(
                         }
                 }
             }
+        }
+
+        // 2. Goal Streak
+        item(key = "streak_section") {
+            if (activeWeek != null) {
+                SectionSpacerDivider()
+            }
+            GoalStreakCard(
+                analytics = analytics,
+                dailyGoal = dailyGoal,
+                today = today,
+                nf = nf
+            )
         }
 
         // 3. Calendar

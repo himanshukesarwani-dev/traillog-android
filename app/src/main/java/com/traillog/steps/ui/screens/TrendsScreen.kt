@@ -101,49 +101,8 @@ fun TrendsScreen(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        // 1. All-Time Totals
-        item(key = "all_time_card") {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = TrailPalette.StoneSurface,
-                border = BorderStroke(1.dp, TrailPalette.RuleLine),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "All-Time",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = nf.format(analytics.totalSteps),
-                        style = MaterialTheme.typography.displayMedium,
-                        color = TrailPalette.InkPrimary
-                    )
-                    Text(
-                        text = "${analytics.activeDays} active days · ${analytics.goalMetDays} goals hit",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = TrailPalette.RuleLine)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TrendMetric("%.1f km".format(analytics.totalDistanceKm), "Distance")
-                        TrendMetric(nf.format(analytics.dailyAverage), "Daily avg")
-                        TrendMetric(nf.format(analytics.bestDaySteps), "Best · ${analytics.bestDayLabel}")
-                    }
-                }
-            }
-        }
-
-        // 2. 7-Day Trend
+        // 1. 7-Day Trend first (recent weekly momentum)
         item(key = "week_trend_section") {
-            TrendDivider()
             val currentWeekTotal = weekTrendBars.lastOrNull()?.value ?: 0
             val prevWeekTotal = weekTrendBars.getOrNull(weekTrendBars.lastIndex - 1)?.value ?: 0
             val weekDeltaText = formatDeltaCaption(
@@ -153,22 +112,36 @@ fun TrendsScreen(
                 dailyAvg = weeks.firstOrNull()?.dailyAverage ?: 0,
                 nf = nf
             )
-            Text(
-                text = "7-Day Trend",
-                style = MaterialTheme.typography.headlineSmall,
-                color = TrailPalette.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = weekDeltaText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TrailPalette.InkSecondary
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            MinimalTrendBars(items = weekTrendBars)
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = TrailPalette.StoneSurface,
+                border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = "Last 7 Days",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = nf.format(currentWeekTotal),
+                        style = MaterialTheme.typography.displayMedium,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Text(
+                        text = weekDeltaText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    MinimalTrendBars(items = weekTrendBars)
+                }
+            }
         }
 
-        // 3. Month Trend
+        // 2. Month Trend
         item(key = "month_trend_section") {
             TrendDivider()
             val monthAvg = currentMonthTotal / elapsedDays
@@ -180,13 +153,13 @@ fun TrendsScreen(
                 nf = nf
             )
             Text(
-                text = "Month Trend",
+                text = currentMonth.format(monthTitleFmt),
                 style = MaterialTheme.typography.headlineSmall,
                 color = TrailPalette.InkPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${currentMonth.format(monthTitleFmt)} · $monthDeltaText",
+                text = monthDeltaText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
@@ -198,10 +171,9 @@ fun TrendsScreen(
             )
         }
 
-        // 4. 6-Month Trend
+        // 3. 6-Month Trend
         item(key = "six_month_trend_section") {
             TrendDivider()
-            val sixMonthTotal = sixMonthBars.sumOf { it.value }
             Text(
                 text = "6-Month Trend",
                 style = MaterialTheme.typography.headlineSmall,
@@ -209,7 +181,7 @@ fun TrendsScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${nf.format(sixMonthTotal)} steps over last 6 months",
+                text = "Monthly consistency across the past 6 months",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )
