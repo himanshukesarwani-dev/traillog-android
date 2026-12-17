@@ -403,7 +403,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         val bestFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
         val bestLabel = best?.let { e ->
             runCatching { LocalDate.parse(e.date).format(bestFmt) }.getOrNull() ?: e.date
-        } ?: "—"
+        } ?: "--"
 
         val monthFmt = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
         val byMonth = entriesList

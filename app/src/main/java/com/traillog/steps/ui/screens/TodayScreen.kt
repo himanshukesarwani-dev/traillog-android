@@ -276,7 +276,7 @@ fun TodayScreen(
 
         if (visibleTodayWalks.isEmpty() && !liveWalk.isRecording) {
             Text(
-                text = "Take your phone for an outdoor walk — routes are mapped automatically.",
+                text = "Take your phone for an outdoor walk. Routes are mapped automatically.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TrailPalette.InkSecondary
             )

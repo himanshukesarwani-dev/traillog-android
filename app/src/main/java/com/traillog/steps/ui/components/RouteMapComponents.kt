@@ -609,7 +609,7 @@ fun RouteDetailDialog(
                 val totalSecPerKm = ((walk.durationMs / 1000.0) / km).toInt()
                 "%d:%02d /km".format(totalSecPerKm / 60, totalSecPerKm % 60)
             } else {
-                "—"
+                "--"
             }
 
             Column(
@@ -638,7 +638,7 @@ fun RouteDetailDialog(
                     } else {
                         MinimalMetric(paceText, "Avg pace")
                     }
-                    MinimalMetric(if (lapSummary.completedRounds >= 1) paceText else (if (speedKmh > 0.0) "%.1f km/h".format(speedKmh) else "—"), if (lapSummary.completedRounds >= 1) "Avg pace" else "Avg speed")
+                    MinimalMetric(if (lapSummary.completedRounds >= 1) paceText else (if (speedKmh > 0.0) "%.1f km/h".format(speedKmh) else "--"), if (lapSummary.completedRounds >= 1) "Avg pace" else "Avg speed")
                     MinimalMetric("${walk.points.size} pts", "GPS trace")
                 }
             }

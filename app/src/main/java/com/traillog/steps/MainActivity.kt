@@ -333,7 +333,7 @@ private fun TrailLogRoot(
             }
             .addOnFailureListener {
                 scope.launch {
-                    snackbarHostState.showSnackbar("QR scanner unavailable — paste the room code")
+                    snackbarHostState.showSnackbar("QR scanner unavailable. Paste the room code.")
                 }
                 showJoinGroupSheet = true
             }
