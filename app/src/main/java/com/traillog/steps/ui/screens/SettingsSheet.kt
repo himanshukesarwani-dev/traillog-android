@@ -99,8 +99,8 @@ fun SettingsSheet(
                     checked = trackingEnabled,
                     onCheckedChange = onToggleTracking,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = TrailPalette.StoneElevated,
-                        checkedTrackColor = TrailPalette.ForestGreen,
+                        checkedThumbColor = TrailPalette.PuttyGround,
+                        checkedTrackColor = TrailPalette.InkPrimary,
                         uncheckedThumbColor = TrailPalette.InkSecondary,
                         uncheckedTrackColor = TrailPalette.StoneSurface
                     )
