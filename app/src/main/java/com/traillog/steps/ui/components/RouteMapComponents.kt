@@ -110,6 +110,62 @@ private val LAP_RING_HEXES_DARK = listOf(
     "#D6C5AE"  // Round 6: Sand
 )
 
+internal fun routeStartDotHex(isDark: Boolean): String = if (isDark) "#22C55E" else "#16A34A"
+
+internal fun routeEndDotHex(isDark: Boolean): String = if (isDark) "#EF4444" else "#DC2626"
+
+private fun buildMapDotDrawable(
+    fillRgb: Int,
+    casingRgb: Int,
+    dotSizePx: Int,
+    strokePx: Int
+): GradientDrawable = GradientDrawable().apply {
+    shape = GradientDrawable.OVAL
+    setSize(dotSizePx, dotSizePx)
+    setColor(fillRgb)
+    setStroke(strokePx, casingRgb)
+}
+
+private fun addRouteStartEndMarkers(
+    view: MapView,
+    geoPoints: List<GeoPoint>,
+    isDark: Boolean,
+    casingRgb: Int,
+    dotSizePx: Int,
+    strokePx: Int,
+    labelPrefix: String = ""
+) {
+    if (geoPoints.isEmpty()) return
+    val startIcon = buildMapDotDrawable(
+        fillRgb = AndroidColor.parseColor(routeStartDotHex(isDark)),
+        casingRgb = casingRgb,
+        dotSizePx = dotSizePx,
+        strokePx = strokePx
+    )
+    val endIcon = buildMapDotDrawable(
+        fillRgb = AndroidColor.parseColor(routeEndDotHex(isDark)),
+        casingRgb = casingRgb,
+        dotSizePx = dotSizePx,
+        strokePx = strokePx
+    )
+    view.overlays.add(
+        Marker(view).apply {
+            position = geoPoints.first()
+            title = if (labelPrefix.isNotBlank()) "$labelPrefix · Start" else "Start"
+            icon = startIcon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+    )
+    view.overlays.add(
+        Marker(view).apply {
+            position = geoPoints.last()
+            title = if (labelPrefix.isNotBlank()) "$labelPrefix · End" else "End"
+            icon = endIcon
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        }
+    )
+}
+
 private val LAP_RING_HEXES_LIGHT = listOf(
     "#D9441A", // Round 1: Deep Vermilion
     "#B86B22", // Round 2: Ochre
@@ -147,7 +203,8 @@ fun RoutePathThumbnail(
             val isDark = TrailPalette.isDark
             val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
             val routeColor = strokeColorOverride ?: TrailPalette.VermilionRoute
-            val startColor = TrailPalette.InkPrimary
+            val startColor = Color(AndroidColor.parseColor(routeStartDotHex(isDark)))
+            val endColor = Color(AndroidColor.parseColor(routeEndDotHex(isDark)))
             val strokeRingColor = TrailPalette.StoneElevated
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val minSide = minOf(size.width, size.height)
@@ -232,14 +289,14 @@ fun RoutePathThumbnail(
                     )
                 }
 
-                if (!isCompactThumb) {
-                    val firstScreen = toOffset(points.first())
-                    val lastScreen = toOffset(points.last())
-                    drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = firstScreen)
-                    drawCircle(color = startColor, radius = 4.dp.toPx(), center = firstScreen)
-                    drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = lastScreen)
-                    drawCircle(color = routeColor, radius = 4.dp.toPx(), center = lastScreen)
-                }
+                val firstScreen = toOffset(points.first())
+                val lastScreen = toOffset(points.last())
+                val outerRadius = if (isCompactThumb) 3.4.dp.toPx() else 6.dp.toPx()
+                val innerRadius = if (isCompactThumb) 2.2.dp.toPx() else 4.dp.toPx()
+                drawCircle(color = strokeRingColor, radius = outerRadius, center = firstScreen)
+                drawCircle(color = startColor, radius = innerRadius, center = firstScreen)
+                drawCircle(color = strokeRingColor, radius = outerRadius, center = lastScreen)
+                drawCircle(color = endColor, radius = innerRadius, center = lastScreen)
             }
         }
     }
@@ -1019,7 +1076,6 @@ fun OsmRouteMapView(
 
             val casingHex = if (isDark) "#161513" else "#FAF8F2"
             val routeHex = if (isDark) "#E8643D" else "#D9441A"
-            val startHex = if (isDark) "#EDEAE2" else "#141412"
             val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
 
             val lapsToRender = analyzed.laps.filter { it.points.size >= 2 }
@@ -1079,35 +1135,16 @@ fun OsmRouteMapView(
             }
 
             if (geoPoints.isNotEmpty()) {
+                val casingRgb = AndroidColor.parseColor(casingHex)
                 val dotSizePx = (14 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
                 val strokePx = (3 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(4)
-                val startIcon = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setSize(dotSizePx, dotSizePx)
-                    setColor(AndroidColor.parseColor(startHex))
-                    setStroke(strokePx, AndroidColor.parseColor(casingHex))
-                }
-                val endIcon = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setSize(dotSizePx, dotSizePx)
-                    setColor(AndroidColor.parseColor(routeHex))
-                    setStroke(strokePx, AndroidColor.parseColor(casingHex))
-                }
-                view.overlays.add(
-                    Marker(view).apply {
-                        position = geoPoints.first()
-                        title = "Start"
-                        icon = startIcon
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    }
-                )
-                view.overlays.add(
-                    Marker(view).apply {
-                        position = geoPoints.last()
-                        title = "Finish"
-                        icon = endIcon
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    }
+                addRouteStartEndMarkers(
+                    view = view,
+                    geoPoints = geoPoints,
+                    isDark = isDark,
+                    casingRgb = casingRgb,
+                    dotSizePx = dotSizePx,
+                    strokePx = strokePx
                 )
 
                 val breakHex = if (isDark) "#E09F5A" else "#B86B22"
@@ -1225,21 +1262,16 @@ fun OsmMultiRouteMapView(
 
             val dotSizePx = (13 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(22)
             val strokePx = (2.5f * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(3)
-            prepared.filter { it.third.first }.forEach { (r, geoPts, focusPair) ->
-                val baseRgb = focusPair.second
-                val pinIcon = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setSize(dotSizePx, dotSizePx)
-                    setColor((0xFF shl 24) or (baseRgb and 0x00FFFFFF))
-                    setStroke(strokePx, casingRgb)
-                }
-                view.overlays.add(
-                    Marker(view).apply {
-                        position = geoPts.last()
-                        title = if (r.displayName.isNotBlank()) "${r.displayName} · ${r.title}" else r.title
-                        icon = pinIcon
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    }
+            prepared.filter { it.third.first }.forEach { (r, geoPts, _) ->
+                val labelPrefix = if (r.displayName.isNotBlank()) "${r.displayName} · ${r.title}" else r.title
+                addRouteStartEndMarkers(
+                    view = view,
+                    geoPoints = geoPts,
+                    isDark = isDark,
+                    casingRgb = casingRgb,
+                    dotSizePx = dotSizePx,
+                    strokePx = strokePx,
+                    labelPrefix = labelPrefix
                 )
             }
 

@@ -604,4 +604,12 @@ class TrackingAccuracyTest {
         assertEquals("8k", com.traillog.steps.ui.screens.GoalDialSpec.majorLabelForSteps(8000))
         assertEquals(null, com.traillog.steps.ui.screens.GoalDialSpec.majorLabelForSteps(8250))
     }
+
+    @Test
+    fun routeEndpointColorsUseGreenStartAndRedEnd() {
+        assertEquals("#22C55E", com.traillog.steps.ui.components.routeStartDotHex(isDark = true))
+        assertEquals("#16A34A", com.traillog.steps.ui.components.routeStartDotHex(isDark = false))
+        assertEquals("#EF4444", com.traillog.steps.ui.components.routeEndDotHex(isDark = true))
+        assertEquals("#DC2626", com.traillog.steps.ui.components.routeEndDotHex(isDark = false))
+    }
 }
