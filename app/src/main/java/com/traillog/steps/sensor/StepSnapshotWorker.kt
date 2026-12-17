@@ -66,7 +66,8 @@ class StepSnapshotWorker(
             com.traillog.steps.data.SupabaseSyncClient().syncDailyTotals(
                 config = cloudConfig,
                 entries = repository.entries.value,
-                walks = repository.walks.value
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value
             )
         }
         return Result.success()

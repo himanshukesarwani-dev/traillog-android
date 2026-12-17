@@ -120,8 +120,36 @@ data class LeaderboardEntry(
     val totalSteps: Int,
     val totalMeters: Double,
     val activeDays: Int,
+    val routeCount: Int = 0,
+    val isLiveWalking: Boolean = false,
+    val previewPoints: List<RoutePoint> = emptyList(),
     val isMe: Boolean
 )
+
+data class MemberRoute(
+    val remoteId: Long,
+    val deviceId: String,
+    val displayName: String = "",
+    val date: String,
+    val title: String,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val steps: Int,
+    val distanceMeters: Double,
+    val points: List<RoutePoint>,
+    val isLive: Boolean = false
+) {
+    fun toWalkSession(): WalkSession = WalkSession(
+        id = remoteId,
+        date = date,
+        title = title,
+        startTimeMs = startTimeMs,
+        endTimeMs = endTimeMs,
+        steps = steps,
+        distanceMeters = distanceMeters,
+        points = points
+    )
+}
 
 data class CloudConfig(
     val supabaseUrl: String,

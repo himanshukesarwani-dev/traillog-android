@@ -1,6 +1,7 @@
 package com.traillog.steps
 
 import com.traillog.steps.data.DailyStepEntry
+import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.SocialGroup
@@ -455,5 +456,57 @@ class TrackingAccuracyTest {
         val stats = StepsViewModel.computeGoalStreakStats(entries, 8_000, today)
         assertEquals(0, stats.currentStreak)
         assertFalse(stats.todayActive)
+    }
+
+    @Test
+    fun collectRoutesForWindowIncludesLiveWalkAndAvoidsResumedDuplicate() {
+        val today = "2026-12-17"
+        val pts = listOf(
+            RoutePoint(12.971, 77.591, 1_000L, 5f),
+            RoutePoint(12.972, 77.592, 10_000L, 5f)
+        )
+        val walks = listOf(
+            WalkSession(10L, "2026-12-16", "Yesterday Walk", 100L, 500L, 900, 700.0, pts),
+            WalkSession(11L, today, "Morning Walk", 1_000L, 2_000L, 1200, 950.0, pts),
+            WalkSession(12L, today, "Afternoon Resumed", 3_000L, 4_000L, 600, 480.0, pts)
+        )
+        val live = LiveWalkSnapshot(
+            isRecording = true,
+            resumingWalkId = 12L,
+            startTimeMs = 3_000L,
+            steps = 850,
+            distanceMeters = 680.0,
+            points = pts
+        )
+
+        val collected = SupabaseSyncClient.collectRoutesForWindow(
+            deviceId = "dev-1",
+            displayName = "Aarav",
+            walks = walks,
+            liveWalk = live,
+            startDate = "2026-12-17",
+            endDate = "2026-12-17",
+            today = today
+        )
+
+        assertEquals(2, collected.size)
+        val liveEntry = collected.first()
+        assertEquals(12L, liveEntry.remoteId)
+        assertTrue(liveEntry.isLive)
+        assertEquals("Afternoon Resumed", liveEntry.title)
+        assertEquals(850, liveEntry.steps)
+        assertEquals(11L, collected[1].remoteId)
+        assertFalse(collected[1].isLive)
+    }
+
+    @Test
+    fun downsampleRoutePointsPreservesEndpointsAndRespectsMaxCount() {
+        val pts = (0 until 400).map { idx ->
+            RoutePoint(12.97 + idx * 0.0001, 77.59 + idx * 0.0001, idx * 1_000L, 5f)
+        }
+        val sampled = SupabaseSyncClient.downsampleRoutePoints(pts, 160)
+        assertEquals(160, sampled.size)
+        assertEquals(pts.first(), sampled.first())
+        assertEquals(pts.last(), sampled.last())
     }
 }

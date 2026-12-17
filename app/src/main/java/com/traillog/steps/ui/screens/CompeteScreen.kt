@@ -55,6 +55,7 @@ import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.ui.LeaderboardPeriod
+import com.traillog.steps.ui.components.RoutePathThumbnail
 import com.traillog.steps.ui.components.generateQrBitmap
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
@@ -71,6 +72,8 @@ fun CompeteScreen(
     onStopPolling: () -> Unit,
     onSelectGroup: (SocialGroup) -> Unit,
     onSelectPeriod: (LeaderboardPeriod) -> Unit,
+    onSelectMember: (LeaderboardEntry) -> Unit,
+    onOpenRoomMap: () -> Unit,
     onOpenRoomInviteQr: (SocialGroup) -> Unit,
     onScanQrToJoin: () -> Unit,
     onOpenCreateGroup: () -> Unit,
@@ -380,16 +383,51 @@ fun CompeteScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                val totalPaths = leaderboard.sumOf { it.routeCount }
+                val liveWalkers = leaderboard.count { it.isLiveWalking }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val summaryLabel = buildString {
+                        append("$totalPaths ${if (totalPaths == 1) "path" else "paths"} in room")
+                        if (liveWalkers > 0) {
+                            append(" · $liveWalkers live")
+                        }
+                    }
+                    Text(
+                        text = summaryLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                    Text(
+                        text = "Room Map",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TrailPalette.Vermilion,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenRoomMap)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             itemsIndexed(leaderboard, key = { _, row -> row.deviceId }) { idx, row ->
                 val rank = idx + 1
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectMember(row) }
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 16.dp),
+                            .padding(vertical = 15.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -401,26 +439,55 @@ fun CompeteScreen(
                                 text = rank.toString(),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TrailPalette.InkSecondary,
-                                modifier = Modifier.width(30.dp)
+                                modifier = Modifier.width(28.dp)
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = row.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (row.isMe) TrailPalette.Vermilion else TrailPalette.InkPrimary
+                                    )
+                                    if (row.isLiveWalking) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(TrailPalette.VermilionTint)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Live",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TrailPalette.Vermilion
+                                            )
+                                        }
+                                    }
+                                }
+                                val pathText = "${row.routeCount} ${if (row.routeCount == 1) "path" else "paths"}"
                                 Text(
-                                    text = row.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (row.isMe) TrailPalette.Vermilion else TrailPalette.InkPrimary
-                                )
-                                Text(
-                                    text = "%.1f km".format(row.totalMeters / 1000.0),
+                                    text = "%.1f km · %s".format(row.totalMeters / 1000.0, pathText),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TrailPalette.InkSecondary
                                 )
                             }
                         }
 
+                        if (row.previewPoints.size >= 2) {
+                            RoutePathThumbnail(
+                                points = row.previewPoints,
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(42.dp)
+                            )
+                        }
+
                         Text(
                             text = nf.format(row.totalSteps),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = if (rank == 1) TrailPalette.ForestGreen else TrailPalette.InkPrimary
+                            color = TrailPalette.InkPrimary
                         )
                     }
                     HorizontalDivider(color = TrailPalette.RuleLine)

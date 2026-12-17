@@ -15,6 +15,7 @@ import com.traillog.steps.data.CloudConfig
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.LiveWalkSnapshot
+import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.PermissionReadiness
 import com.traillog.steps.data.SocialGroup
@@ -89,6 +90,24 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lastSyncEpochMs = MutableStateFlow(0L)
     val lastSyncEpochMs: StateFlow<Long> = _lastSyncEpochMs.asStateFlow()
+
+    private val _selectedMemberEntry = MutableStateFlow<LeaderboardEntry?>(null)
+    val selectedMemberEntry: StateFlow<LeaderboardEntry?> = _selectedMemberEntry.asStateFlow()
+
+    private val _memberRoutes = MutableStateFlow<List<MemberRoute>>(emptyList())
+    val memberRoutes: StateFlow<List<MemberRoute>> = _memberRoutes.asStateFlow()
+
+    private val _memberRoutesLoading = MutableStateFlow(false)
+    val memberRoutesLoading: StateFlow<Boolean> = _memberRoutesLoading.asStateFlow()
+
+    private val _memberRoutesError = MutableStateFlow<String?>(null)
+    val memberRoutesError: StateFlow<String?> = _memberRoutesError.asStateFlow()
+
+    private val _groupRoutes = MutableStateFlow<List<MemberRoute>>(emptyList())
+    val groupRoutes: StateFlow<List<MemberRoute>> = _groupRoutes.asStateFlow()
+
+    private val _roomMapOpen = MutableStateFlow(false)
+    val roomMapOpen: StateFlow<Boolean> = _roomMapOpen.asStateFlow()
 
     private var realtimePollingJob: Job? = null
 
@@ -194,8 +213,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             _syncBusy.value = true
             _syncError.value = null
             if (syncStepsFirst) {
-                syncClient.syncDailyTotals(cfg, repository.entries.value, repository.walks.value)
-                    .onFailure { _syncError.value = it.message }
+                syncClient.syncDailyTotals(
+                    config = cfg,
+                    entries = repository.entries.value,
+                    walks = repository.walks.value,
+                    liveWalk = repository.liveWalk.value
+                ).onFailure { _syncError.value = it.message }
             }
             syncClient.fetchMyGroups(cfg)
                 .onSuccess { list ->
@@ -219,18 +242,38 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     fun startRealtimeLeaderboardPolling() {
         if (realtimePollingJob?.isActive == true) return
         realtimePollingJob = viewModelScope.launch {
+            var pollTick = 0
             while (isActive) {
                 val cfg = repository.cloudConfig.value
                 val group = _selectedGroup.value
                 if (cfg.isConfigured) {
                     val today = LocalDate.now().toString()
                     val todaySteps = repository.entries.value.firstOrNull { it.date == today }?.steps ?: 0
-                    val todayMeters = repository.walks.value.filter { it.date == today }.sumOf { it.distanceMeters }
-                    syncClient.syncTodayRealtime(cfg, today, todaySteps, todayMeters)
+                    val todayWalks = repository.walks.value.filter { it.date == today }
+                    val live = repository.liveWalk.value
+                    val todayMeters = todayWalks.sumOf { it.distanceMeters } +
+                        if (live.isRecording && live.resumingWalkId <= 0L) live.distanceMeters else 0.0
+                    syncClient.syncTodayRealtime(
+                        config = cfg,
+                        todayDate = today,
+                        todaySteps = todaySteps,
+                        todayMappedMeters = todayMeters,
+                        todayWalks = todayWalks,
+                        liveWalk = live,
+                        syncRoutes = (pollTick % 2 == 0)
+                    )
                     if (group != null) {
                         loadLeaderboardForGroup(cfg, group.id, _leaderboardPeriod.value)
+                        val member = _selectedMemberEntry.value
+                        if (member != null && pollTick % 2 == 0) {
+                            refreshMemberRoutesInternal(cfg, group.id, member, _leaderboardPeriod.value)
+                        }
+                        if (_roomMapOpen.value && pollTick % 2 == 0) {
+                            refreshGroupRoutesInternal(cfg, group.id, _leaderboardPeriod.value)
+                        }
                     }
                 }
+                pollTick++
                 delay(5_000L)
             }
         }
@@ -280,7 +323,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _syncBusy.value = true
             _syncError.value = null
-            syncClient.syncDailyTotals(cfg, repository.entries.value, repository.walks.value)
+            syncClient.syncDailyTotals(
+                config = cfg,
+                entries = repository.entries.value,
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value
+            )
             val code = SupabaseSyncClient.generateInviteCode()
             syncClient.createGroup(cfg, cleanName, code)
                 .onSuccess { created ->
@@ -311,7 +359,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _syncBusy.value = true
             _syncError.value = null
-            syncClient.syncDailyTotals(cfg, repository.entries.value, repository.walks.value)
+            syncClient.syncDailyTotals(
+                config = cfg,
+                entries = repository.entries.value,
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value
+            )
             syncClient.joinGroupByCode(cfg, codeOrLink)
                 .onSuccess { joined ->
                     _groups.value = listOf(joined) + _groups.value.filterNot { it.id == joined.id }
@@ -329,23 +382,172 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadLeaderboardForGroup(
-        cfg: CloudConfig,
-        groupId: String,
-        period: LeaderboardPeriod
-    ) {
+    fun openMemberRoutes(entry: LeaderboardEntry) {
+        _selectedMemberEntry.value = entry
+        _memberRoutes.value = emptyList()
+        _memberRoutesError.value = null
+        val cfg = repository.cloudConfig.value
+        val group = _selectedGroup.value
+        val period = _leaderboardPeriod.value
+        if (entry.isMe) {
+            val (start, end) = periodDateRange(period)
+            _memberRoutes.value = SupabaseSyncClient.collectRoutesForWindow(
+                deviceId = cfg.deviceId,
+                displayName = entry.displayName,
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value,
+                startDate = start,
+                endDate = end
+            )
+        }
+        if (!cfg.isConfigured || group == null) return
+        viewModelScope.launch {
+            _memberRoutesLoading.value = true
+            refreshMemberRoutesInternal(cfg, group.id, entry, period)
+            _memberRoutesLoading.value = false
+        }
+    }
+
+    fun closeMemberRoutes() {
+        _selectedMemberEntry.value = null
+        _memberRoutes.value = emptyList()
+        _memberRoutesError.value = null
+        _memberRoutesLoading.value = false
+    }
+
+    fun openRoomMap() {
+        _roomMapOpen.value = true
+        _groupRoutes.value = emptyList()
+        _memberRoutesError.value = null
+        val cfg = repository.cloudConfig.value
+        val group = _selectedGroup.value ?: return
+        if (!cfg.isConfigured) return
+        viewModelScope.launch {
+            _memberRoutesLoading.value = true
+            refreshGroupRoutesInternal(cfg, group.id, _leaderboardPeriod.value)
+            _memberRoutesLoading.value = false
+        }
+    }
+
+    fun closeRoomMap() {
+        _roomMapOpen.value = false
+        _groupRoutes.value = emptyList()
+        _memberRoutesError.value = null
+        _memberRoutesLoading.value = false
+    }
+
+    private fun periodDateRange(period: LeaderboardPeriod): Pair<String, String> {
         val today = LocalDate.now()
         val start = when (period) {
             LeaderboardPeriod.TODAY -> today
             LeaderboardPeriod.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         }
+        return start.toString() to today.toString()
+    }
+
+    private suspend fun refreshMemberRoutesInternal(
+        cfg: CloudConfig,
+        groupId: String,
+        entry: LeaderboardEntry,
+        period: LeaderboardPeriod
+    ) {
+        val (start, end) = periodDateRange(period)
+        if (entry.isMe) {
+            _memberRoutes.value = SupabaseSyncClient.collectRoutesForWindow(
+                deviceId = cfg.deviceId,
+                displayName = entry.displayName,
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value,
+                startDate = start,
+                endDate = end
+            )
+            _memberRoutesError.value = null
+            return
+        }
+        syncClient.fetchMemberRoutes(
+            config = cfg,
+            groupId = groupId,
+            targetDeviceId = entry.deviceId,
+            startDate = start,
+            endDate = end
+        ).onSuccess { list ->
+            _memberRoutes.value = list
+            _memberRoutesError.value = null
+        }.onFailure { err ->
+            val raw = err.message.orEmpty()
+            _memberRoutesError.value = if (raw.contains("404") || raw.contains("Could not find", ignoreCase = true)) {
+                "Shared route maps need the latest Supabase SQL schema update."
+            } else {
+                raw.ifBlank { "Could not load member routes" }
+            }
+        }
+    }
+
+    private suspend fun refreshGroupRoutesInternal(
+        cfg: CloudConfig,
+        groupId: String,
+        period: LeaderboardPeriod
+    ) {
+        val (start, end) = periodDateRange(period)
+        syncClient.fetchGroupRoutes(
+            config = cfg,
+            groupId = groupId,
+            startDate = start,
+            endDate = end
+        ).onSuccess { list ->
+            _groupRoutes.value = list
+            _memberRoutesError.value = null
+        }.onFailure { err ->
+            val localOwn = SupabaseSyncClient.collectRoutesForWindow(
+                deviceId = cfg.deviceId,
+                displayName = cfg.athleteName.ifBlank { "You" },
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value,
+                startDate = start,
+                endDate = end
+            )
+            _groupRoutes.value = localOwn
+            val raw = err.message.orEmpty()
+            _memberRoutesError.value = if (raw.contains("404") || raw.contains("Could not find", ignoreCase = true)) {
+                "Friend route maps need the latest Supabase SQL schema update."
+            } else {
+                raw.ifBlank { "Could not load room routes" }
+            }
+        }
+    }
+
+    private suspend fun loadLeaderboardForGroup(
+        cfg: CloudConfig,
+        groupId: String,
+        period: LeaderboardPeriod
+    ) {
+        val (start, end) = periodDateRange(period)
         syncClient.fetchLeaderboard(
             config = cfg,
             groupId = groupId,
-            startDate = start.toString(),
-            endDate = today.toString()
+            startDate = start,
+            endDate = end
         ).onSuccess { rows ->
-            _leaderboard.value = rows
+            val localOwnRoutes = SupabaseSyncClient.collectRoutesForWindow(
+                deviceId = cfg.deviceId,
+                displayName = cfg.athleteName,
+                walks = repository.walks.value,
+                liveWalk = repository.liveWalk.value,
+                startDate = start,
+                endDate = end
+            )
+            _leaderboard.value = rows.map { row ->
+                if (row.isMe && localOwnRoutes.isNotEmpty() && row.routeCount == 0) {
+                    val latest = localOwnRoutes.first()
+                    row.copy(
+                        routeCount = localOwnRoutes.size,
+                        isLiveWalking = latest.isLive,
+                        previewPoints = latest.points
+                    )
+                } else {
+                    row
+                }
+            }
             _lastSyncEpochMs.value = System.currentTimeMillis()
         }.onFailure { err ->
             _syncError.value = err.message ?: "Failed to load leaderboard"

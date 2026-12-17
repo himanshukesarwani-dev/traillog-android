@@ -74,6 +74,8 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.traillog.steps.data.LeaderboardEntry
+import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RouteLapSummary
 import com.traillog.steps.data.RoutePoint
@@ -145,7 +147,9 @@ fun RoutePathThumbnail(
             val startColor = TrailPalette.InkPrimary
             val strokeRingColor = TrailPalette.StoneElevated
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val pad = 18.dp.toPx()
+                val minSide = minOf(size.width, size.height)
+                val isCompactThumb = minSide < 90.dp.toPx()
+                val pad = if (isCompactThumb) (minSide * 0.16f).coerceAtLeast(4.dp.toPx()) else 18.dp.toPx()
                 val w = (size.width - pad * 2f).coerceAtLeast(1f)
                 val h = (size.height - pad * 2f).coerceAtLeast(1f)
 
@@ -177,12 +181,16 @@ fun RoutePathThumbnail(
                 val lapsToDraw = analyzed.laps.filter { it.points.size >= 2 }
                 if (lapsToDraw.size >= 2) {
                     val centerOffset = (lapsToDraw.size - 1) / 2f
-                    val stepPx = 2.2.dp.toPx()
+                    val stepPx = if (isCompactThumb) 1.0.dp.toPx() else 2.2.dp.toPx()
                     lapsToDraw.forEachIndexed { idx, lap ->
                         val isFocused = selectedLapNumber == null || selectedLapNumber == lap.lapNumber
                         val baseColor = Color(AndroidColor.parseColor(ringHexes[idx % ringHexes.size]))
                         val color = if (isFocused) baseColor else baseColor.copy(alpha = 0.22f)
-                        val strokeWidth = if (selectedLapNumber == lap.lapNumber) 4.6.dp.toPx() else 3.2.dp.toPx()
+                        val strokeWidth = when {
+                            isCompactThumb -> 2.0.dp.toPx()
+                            selectedLapNumber == lap.lapNumber -> 4.6.dp.toPx()
+                            else -> 3.2.dp.toPx()
+                        }
                         val rawOffsets = lap.points.map(::toOffset)
                         val laneOffsets = offsetCanvasPolyline(rawOffsets, (idx - centerOffset) * stepPx)
                         val path = Path().apply {
@@ -213,19 +221,21 @@ fun RoutePathThumbnail(
                         path = path,
                         color = routeColor,
                         style = Stroke(
-                            width = 4.dp.toPx(),
+                            width = if (isCompactThumb) 2.2.dp.toPx() else 4.dp.toPx(),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
                     )
                 }
 
-                val firstScreen = toOffset(points.first())
-                val lastScreen = toOffset(points.last())
-                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = firstScreen)
-                drawCircle(color = startColor, radius = 4.dp.toPx(), center = firstScreen)
-                drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = lastScreen)
-                drawCircle(color = routeColor, radius = 4.dp.toPx(), center = lastScreen)
+                if (!isCompactThumb) {
+                    val firstScreen = toOffset(points.first())
+                    val lastScreen = toOffset(points.last())
+                    drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = firstScreen)
+                    drawCircle(color = startColor, radius = 4.dp.toPx(), center = firstScreen)
+                    drawCircle(color = strokeRingColor, radius = 6.dp.toPx(), center = lastScreen)
+                    drawCircle(color = routeColor, radius = 4.dp.toPx(), center = lastScreen)
+                }
             }
         }
     }
@@ -374,6 +384,8 @@ fun RouteDetailDialog(
     onDismiss: () -> Unit,
     onDelete: (Long) -> Unit,
     isLive: Boolean = false,
+    canDelete: Boolean = true,
+    subtitleOverride: String? = null,
     onSaveLiveWalk: (() -> Unit)? = null
 ) {
     val nf = NumberFormat.getIntegerInstance()
@@ -417,10 +429,10 @@ fun RouteDetailDialog(
                         color = TrailPalette.InkPrimary
                     )
                     Text(
-                        text = if (isLive) {
-                            "Walking now · Live map"
-                        } else {
-                            "$prettyDate · ${formatTimeRange(walk.startTimeMs, walk.endTimeMs)}"
+                        text = when {
+                            subtitleOverride != null -> subtitleOverride
+                            isLive -> "Walking now · Live map"
+                            else -> "$prettyDate · ${formatTimeRange(walk.startTimeMs, walk.endTimeMs)}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isLive) TrailPalette.Vermilion else TrailPalette.InkSecondary
@@ -438,7 +450,7 @@ fun RouteDetailDialog(
                     ) {
                         Text("Save Walk", style = MaterialTheme.typography.labelLarge)
                     }
-                } else {
+                } else if (canDelete) {
                     IconButton(onClick = { confirmDelete = !confirmDelete }) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
@@ -787,36 +799,24 @@ private fun ensureOsmConfigured(context: Context) {
 }
 
 @Composable
-fun OsmRouteMapView(
-    points: List<RoutePoint>,
-    lapSummary: RouteLapSummary? = null,
-    selectedLapNumber: Int? = null,
-    recenterTrigger: Int = 0,
-    interactive: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val isDark = TrailPalette.isDark
-    val analyzed = remember(points, lapSummary) {
-        lapSummary ?: RouteLapAnalyzer.analyze(points)
-    }
-    var hasFittedBounds by remember { mutableStateOf(false) }
-    var lastRecenterTrigger by remember { mutableIntStateOf(recenterTrigger) }
-    val darkTileFilter = remember {
-        // Luminance invert keeping natural green parks, amber roads, and blue water on charcoal ground
-        ColorMatrixColorFilter(
-            ColorMatrix(
-                floatArrayOf(
-                    0.4943f, -1.2301f, -0.1242f, 0f, 239.7f,
-                    -0.3657f, -0.3701f, -0.1242f, 0f, 239.7f,
-                    -0.3657f, -1.2301f, 0.7358f, 0f, 239.7f,
-                    0f, 0f, 0f, 1f, 0f
-                )
+private fun rememberDarkTileFilter(): ColorMatrixColorFilter = remember {
+    // Luminance invert keeping natural green parks, amber roads, and blue water on charcoal ground
+    ColorMatrixColorFilter(
+        ColorMatrix(
+            floatArrayOf(
+                0.4943f, -1.2301f, -0.1242f, 0f, 239.7f,
+                -0.3657f, -0.3701f, -0.1242f, 0f, 239.7f,
+                -0.3657f, -1.2301f, 0.7358f, 0f, 239.7f,
+                0f, 0f, 0f, 1f, 0f
             )
         )
-    }
+    )
+}
 
+@Composable
+private fun rememberManagedOsmMapView(interactive: Boolean): MapView {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember(context, interactive) {
         ensureOsmConfigured(context)
         object : MapView(context) {
@@ -863,6 +863,55 @@ fun OsmRouteMapView(
             mapView.onDetach()
         }
     }
+    return mapView
+}
+
+private fun fitMapViewToGeoPoints(
+    view: MapView,
+    geoPoints: List<GeoPoint>,
+    interactive: Boolean
+) {
+    if (geoPoints.isEmpty()) return
+    val minSpan = 0.0028
+    val rawBox = BoundingBox.fromGeoPointsSafe(geoPoints)
+    val centerLat = (rawBox.latNorth + rawBox.latSouth) / 2.0
+    val centerLng = (rawBox.lonEast + rawBox.lonWest) / 2.0
+    val halfLat = max(rawBox.latitudeSpan / 2.0, minSpan / 2.0)
+    val halfLng = max(rawBox.longitudeSpanWithDateLine / 2.0, minSpan / 2.0)
+    val clampedBox = BoundingBox(
+        centerLat + halfLat,
+        centerLng + halfLng,
+        centerLat - halfLat,
+        centerLng - halfLng
+    )
+    view.post {
+        if (view.width > 0 && view.height > 0) {
+            val pad = if (interactive) 88 else 52
+            view.zoomToBoundingBox(clampedBox, false, pad, 18.0, null)
+        } else {
+            view.controller.setZoom(16.5)
+            view.controller.setCenter(geoPoints.first())
+        }
+    }
+}
+
+@Composable
+fun OsmRouteMapView(
+    points: List<RoutePoint>,
+    lapSummary: RouteLapSummary? = null,
+    selectedLapNumber: Int? = null,
+    recenterTrigger: Int = 0,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val isDark = TrailPalette.isDark
+    val analyzed = remember(points, lapSummary) {
+        lapSummary ?: RouteLapAnalyzer.analyze(points)
+    }
+    var hasFittedBounds by remember { mutableStateOf(false) }
+    var lastRecenterTrigger by remember { mutableIntStateOf(recenterTrigger) }
+    val darkTileFilter = rememberDarkTileFilter()
+    val mapView = rememberManagedOsmMapView(interactive = interactive)
 
     AndroidView(
         factory = { mapView },
@@ -948,51 +997,531 @@ fun OsmRouteMapView(
                     setColor(AndroidColor.parseColor(routeHex))
                     setStroke(strokePx, AndroidColor.parseColor(casingHex))
                 }
-                val startMarker = Marker(view).apply {
-                    position = geoPoints.first()
-                    title = "Start"
-                    icon = startIcon
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                }
-                val endMarker = Marker(view).apply {
-                    position = geoPoints.last()
-                    title = "Finish"
-                    icon = endIcon
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                }
-                view.overlays.add(startMarker)
-                view.overlays.add(endMarker)
-
-                val minSpan = 0.0028
-                val rawBox = BoundingBox.fromGeoPointsSafe(geoPoints)
-                val centerLat = (rawBox.latNorth + rawBox.latSouth) / 2.0
-                val centerLng = (rawBox.lonEast + rawBox.lonWest) / 2.0
-                val halfLat = max(rawBox.latitudeSpan / 2.0, minSpan / 2.0)
-                val halfLng = max(rawBox.longitudeSpanWithDateLine / 2.0, minSpan / 2.0)
-                val clampedBox = BoundingBox(
-                    centerLat + halfLat,
-                    centerLng + halfLng,
-                    centerLat - halfLat,
-                    centerLng - halfLng
+                view.overlays.add(
+                    Marker(view).apply {
+                        position = geoPoints.first()
+                        title = "Start"
+                        icon = startIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    }
                 )
+                view.overlays.add(
+                    Marker(view).apply {
+                        position = geoPoints.last()
+                        title = "Finish"
+                        icon = endIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    }
+                )
+
                 val shouldFitBounds = !interactive || !hasFittedBounds || recenterTrigger != lastRecenterTrigger
                 if (shouldFitBounds) {
                     hasFittedBounds = true
                     lastRecenterTrigger = recenterTrigger
-                    view.post {
-                        if (view.width > 0 && view.height > 0) {
-                            val pad = if (interactive) 88 else 52
-                            view.zoomToBoundingBox(clampedBox, false, pad, 18.0, null)
-                        } else {
-                            view.controller.setZoom(16.5)
-                            view.controller.setCenter(geoPoints.first())
-                        }
-                    }
+                    fitMapViewToGeoPoints(view, geoPoints, interactive)
                 }
             }
             view.invalidate()
         }
     )
+}
+
+private fun routeKey(route: MemberRoute): String = "${route.deviceId}:${route.remoteId}"
+
+@Composable
+fun OsmMultiRouteMapView(
+    routes: List<MemberRoute>,
+    selectedRouteKey: String? = null,
+    recenterTrigger: Int = 0,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val isDark = TrailPalette.isDark
+    var hasFittedBounds by remember { mutableStateOf(false) }
+    var lastRecenterTrigger by remember { mutableIntStateOf(recenterTrigger) }
+    var lastFocusedKey by remember { mutableStateOf(selectedRouteKey) }
+    val darkTileFilter = rememberDarkTileFilter()
+    val mapView = rememberManagedOsmMapView(interactive = interactive)
+
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier,
+        update = { view ->
+            view.overlayManager.tilesOverlay.setColorFilter(if (isDark) darkTileFilter else null)
+            view.overlays.clear()
+
+            val casingHex = if (isDark) "#161513" else "#FAF8F2"
+            val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
+            val casingRgb = AndroidColor.parseColor(casingHex)
+            val validRoutes = routes.filter { it.points.size >= 2 }
+
+            // Assign a consistent editorial color per member (or per path if single member)
+            val distinctDevices = validRoutes.map { it.deviceId }.distinct()
+            val colorByKey = validRoutes.mapIndexed { idx, r ->
+                val colorIdx = if (distinctDevices.size > 1) {
+                    distinctDevices.indexOf(r.deviceId).coerceAtLeast(0)
+                } else {
+                    idx
+                }
+                routeKey(r) to AndroidColor.parseColor(ringHexes[colorIdx % ringHexes.size])
+            }.toMap()
+
+            val centerIdx = (validRoutes.size - 1) / 2.0
+            val prepared = validRoutes.mapIndexed { idx, r ->
+                val key = routeKey(r)
+                val focused = selectedRouteKey == null || selectedRouteKey == key
+                val geoPts = if (validRoutes.size >= 2) {
+                    offsetGeoPoints(r.points, (idx - centerIdx) * 2.4)
+                } else {
+                    r.points.map { GeoPoint(it.lat, it.lng) }
+                }
+                Triple(r, geoPts, focused to (colorByKey[key] ?: casingRgb))
+            }.sortedBy { if (it.third.first) 1 else 0 }
+
+            prepared.forEach { (r, geoPts, focusPair) ->
+                val (focused, baseRgb) = focusPair
+                val alpha = if (focused) 245 else 68
+                val casingAlpha = if (focused) 215 else 45
+                val key = routeKey(r)
+                val isExactSelected = selectedRouteKey == key
+
+                view.overlays.add(
+                    Polyline().apply {
+                        setPoints(geoPts)
+                        outlinePaint.color = (casingAlpha shl 24) or (casingRgb and 0x00FFFFFF)
+                        outlinePaint.strokeWidth = if (isExactSelected) 18f else 13f
+                        outlinePaint.isAntiAlias = true
+                    }
+                )
+                view.overlays.add(
+                    Polyline().apply {
+                        setPoints(geoPts)
+                        outlinePaint.color = (alpha shl 24) or (baseRgb and 0x00FFFFFF)
+                        outlinePaint.strokeWidth = if (isExactSelected) 11f else 8f
+                        outlinePaint.isAntiAlias = true
+                    }
+                )
+            }
+
+            val dotSizePx = (13 * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(22)
+            val strokePx = (2.5f * view.context.resources.displayMetrics.density).toInt().coerceAtLeast(3)
+            prepared.filter { it.third.first }.forEach { (r, geoPts, focusPair) ->
+                val baseRgb = focusPair.second
+                val pinIcon = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setSize(dotSizePx, dotSizePx)
+                    setColor((0xFF shl 24) or (baseRgb and 0x00FFFFFF))
+                    setStroke(strokePx, casingRgb)
+                }
+                view.overlays.add(
+                    Marker(view).apply {
+                        position = geoPts.last()
+                        title = if (r.displayName.isNotBlank()) "${r.displayName} · ${r.title}" else r.title
+                        icon = pinIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    }
+                )
+            }
+
+            val fitPoints = prepared
+                .filter { it.third.first }
+                .flatMap { it.second }
+                .ifEmpty { prepared.flatMap { it.second } }
+
+            val focusChanged = selectedRouteKey != lastFocusedKey
+            if (fitPoints.isNotEmpty() && (!hasFittedBounds || recenterTrigger != lastRecenterTrigger || focusChanged)) {
+                hasFittedBounds = true
+                lastRecenterTrigger = recenterTrigger
+                lastFocusedKey = selectedRouteKey
+                fitMapViewToGeoPoints(view, fitPoints, interactive)
+            }
+            view.invalidate()
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MemberRoutesSheet(
+    member: LeaderboardEntry,
+    periodLabel: String,
+    routes: List<MemberRoute>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onOpenRoute: (MemberRoute) -> Unit,
+    onOpenAllOnMap: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val nf = NumberFormat.getIntegerInstance()
+    val km = if (routes.isNotEmpty()) {
+        routes.sumOf { it.distanceMeters } / 1000.0
+    } else {
+        member.totalMeters / 1000.0
+    }
+    val pathCount = max(routes.size, member.routeCount)
+    val isDark = TrailPalette.isDark
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = TrailPalette.PuttyGround,
+        contentColor = TrailPalette.InkPrimary,
+        modifier = Modifier.statusBarsPadding()
+    ) {
+        val view = LocalView.current
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = member.displayName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TrailPalette.InkPrimary
+                        )
+                        if (member.isLiveWalking || routes.any { it.isLive }) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(TrailPalette.VermilionTint)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "Walking now",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TrailPalette.Vermilion
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "$periodLabel · ${nf.format(member.totalSteps)} steps · %.2f km · $pathCount ${if (pathCount == 1) "path" else "paths"}".format(km),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Close",
+                        tint = TrailPalette.InkPrimary
+                    )
+                }
+            }
+
+            if (routes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onOpenAllOnMap,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TrailPalette.Vermilion,
+                        contentColor = TrailPalette.OnVermilion
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = if (routes.size == 1) "Open Interactive Map" else "View All ${routes.size} Paths on Map",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            when {
+                isLoading && routes.isEmpty() -> {
+                    Text(
+                        text = "Loading shared paths...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary,
+                        modifier = Modifier.padding(top = 24.dp, bottom = 44.dp)
+                    )
+                }
+
+                routes.isEmpty() -> {
+                    Text(
+                        text = "No outdoor GPS paths shared for $periodLabel yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary,
+                        modifier = Modifier.padding(top = 24.dp, bottom = 44.dp)
+                    )
+                }
+
+                else -> {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp)
+                    ) {
+                        items(routes, key = { routeKey(it) }) { route ->
+                            val walk = route.toWalkSession().let { base ->
+                                if (route.isLive) base.copy(title = "${base.title} · Live") else base
+                            }
+                            WalkSessionItem(
+                                walk = walk,
+                                onClick = { onOpenRoute(route) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MultiRouteMapDialog(
+    title: String,
+    subtitle: String,
+    routes: List<MemberRoute>,
+    errorMessage: String? = null,
+    onDismiss: () -> Unit,
+    onInspectSingleRoute: (MemberRoute) -> Unit
+) {
+    val nf = NumberFormat.getIntegerInstance()
+    val validRoutes = remember(routes) { routes.filter { it.points.size >= 2 } }
+    var selectedKey by remember(validRoutes) { mutableStateOf<String?>(null) }
+    var recenterTrigger by remember { mutableIntStateOf(0) }
+    val isDark = TrailPalette.isDark
+    val ringHexes = if (isDark) LAP_RING_HEXES_DARK else LAP_RING_HEXES_LIGHT
+    val distinctDevices = remember(validRoutes) { validRoutes.map { it.deviceId }.distinct() }
+    val focusedRoute = validRoutes.firstOrNull { routeKey(it) == selectedKey }
+
+    BackHandler(onBack = onDismiss)
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = TrailPalette.PuttyGround
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Close map",
+                        tint = TrailPalette.InkPrimary
+                    )
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrailPalette.InkSecondary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(TrailPalette.DayMapCanvas),
+                contentAlignment = Alignment.Center
+            ) {
+                if (validRoutes.isNotEmpty()) {
+                    OsmMultiRouteMapView(
+                        routes = validRoutes,
+                        selectedRouteKey = selectedKey,
+                        recenterTrigger = recenterTrigger,
+                        interactive = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = TrailPalette.PuttyGround.copy(alpha = 0.90f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { recenterTrigger++ }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CenterFocusWeak,
+                                contentDescription = "Fit routes",
+                                tint = TrailPalette.InkPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Fit",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TrailPalette.InkPrimary
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No shared GPS paths yet for this period.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+            }
+
+            if (validRoutes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val allSelected = selectedKey == null
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (allSelected) TrailPalette.InkPrimary else TrailPalette.StoneSurface)
+                            .clickable { selectedKey = null }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "All (${validRoutes.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (allSelected) TrailPalette.PuttyGround else TrailPalette.InkPrimary
+                        )
+                    }
+                    validRoutes.forEachIndexed { idx, r ->
+                        val key = routeKey(r)
+                        val active = selectedKey == key
+                        val colorIdx = if (distinctDevices.size > 1) {
+                            distinctDevices.indexOf(r.deviceId).coerceAtLeast(0)
+                        } else {
+                            idx
+                        }
+                        val dotColor = Color(AndroidColor.parseColor(ringHexes[colorIdx % ringHexes.size]))
+                        val ownerPrefix = if (distinctDevices.size > 1 && r.displayName.isNotBlank()) {
+                            "${r.displayName} · "
+                        } else {
+                            ""
+                        }
+                        val liveSuffix = if (r.isLive) " · Live" else ""
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) TrailPalette.InkPrimary else TrailPalette.StoneSurface)
+                                .clickable { selectedKey = if (active) null else key }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = "$ownerPrefix${r.title} · %.1f km$liveSuffix".format(r.distanceMeters / 1000.0),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) TrailPalette.PuttyGround else TrailPalette.InkPrimary
+                            )
+                        }
+                    }
+                }
+
+                val summaryRoutes = if (focusedRoute != null) listOf(focusedRoute) else validRoutes
+                val totalKm = summaryRoutes.sumOf { it.distanceMeters } / 1000.0
+                val totalSteps = summaryRoutes.sumOf { it.steps }
+                val walkersCount = summaryRoutes.map { it.deviceId }.distinct().size
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MinimalMetric("%.2f km".format(totalKm), "Distance")
+                    MinimalMetric("${summaryRoutes.size}", if (summaryRoutes.size == 1) "Path" else "Paths")
+                    if (focusedRoute != null) {
+                        Button(
+                            onClick = { onInspectSingleRoute(focusedRoute) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TrailPalette.Vermilion,
+                                contentColor = TrailPalette.OnVermilion
+                            )
+                        ) {
+                            Text("Details", style = MaterialTheme.typography.labelLarge)
+                        }
+                    } else {
+                        MinimalMetric(
+                            if (distinctDevices.size > 1) "$walkersCount" else nf.format(totalSteps),
+                            if (distinctDevices.size > 1) "Walkers" else "Path steps"
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun offsetGeoPoints(

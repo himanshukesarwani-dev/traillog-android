@@ -7,13 +7,21 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class RpcException(val statusCode: Int, message: String) : IllegalStateException(message)
 
 class SupabaseSyncClient {
 
     suspend fun syncDailyTotals(
         config: CloudConfig,
         entries: List<DailyStepEntry>,
-        walks: List<WalkSession>
+        walks: List<WalkSession>,
+        liveWalk: LiveWalkSnapshot? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(config.isConfigured) { "Supabase URL and anon key are required." }
@@ -35,6 +43,19 @@ class SupabaseSyncClient {
                 put("p_entries", payloadEntries)
             }
             callRpc(config, "upsert_athlete_and_steps", body)
+
+            val today = LocalDate.now()
+            val start = today.minusDays(13).toString()
+            val end = today.toString()
+            val routesToSync = collectRoutesForWindow(
+                deviceId = config.deviceId,
+                displayName = config.athleteName,
+                walks = walks,
+                liveWalk = liveWalk,
+                startDate = start,
+                endDate = end
+            )
+            syncWalkRoutesInternal(config, routesToSync, start, end)
             Unit
         }
     }
@@ -43,7 +64,10 @@ class SupabaseSyncClient {
         config: CloudConfig,
         todayDate: String,
         todaySteps: Int,
-        todayMappedMeters: Double
+        todayMappedMeters: Double,
+        todayWalks: List<WalkSession> = emptyList(),
+        liveWalk: LiveWalkSnapshot? = null,
+        syncRoutes: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(config.isConfigured) { "Supabase not configured." }
@@ -62,7 +86,67 @@ class SupabaseSyncClient {
                 put("p_entries", payloadEntries)
             }
             callRpc(config, "upsert_athlete_and_steps", body)
+
+            if (syncRoutes) {
+                val routesToSync = collectRoutesForWindow(
+                    deviceId = config.deviceId,
+                    displayName = config.athleteName,
+                    walks = todayWalks,
+                    liveWalk = liveWalk,
+                    startDate = todayDate,
+                    endDate = todayDate
+                )
+                syncWalkRoutesInternal(config, routesToSync, todayDate, todayDate)
+            }
             Unit
+        }
+    }
+
+    private fun syncWalkRoutesInternal(
+        config: CloudConfig,
+        routes: List<MemberRoute>,
+        startDate: String,
+        endDate: String
+    ) {
+        val payloadRoutes = JSONArray()
+        for (route in routes) {
+            if (route.points.size < 2) continue
+            val sampled = downsampleRoutePoints(route.points, MAX_SYNC_POINTS_PER_WALK)
+            val ptsArr = JSONArray()
+            for (pt in sampled) {
+                ptsArr.put(
+                    JSONObject().apply {
+                        put("lat", pt.lat)
+                        put("lng", pt.lng)
+                        put("ts", pt.timestampMs)
+                    }
+                )
+            }
+            payloadRoutes.put(
+                JSONObject().apply {
+                    put("client_walk_id", route.remoteId)
+                    put("date", route.date)
+                    put("title", route.title)
+                    put("start_time_ms", route.startTimeMs)
+                    put("end_time_ms", route.endTimeMs)
+                    put("steps", route.steps)
+                    put("distance_meters", route.distanceMeters)
+                    put("points_json", ptsArr)
+                    put("is_live", route.isLive)
+                }
+            )
+        }
+        val body = JSONObject().apply {
+            put("p_device_id", config.deviceId)
+            put("p_display_name", config.athleteName)
+            put("p_sync_start_date", startDate)
+            put("p_sync_end_date", endDate)
+            put("p_routes", payloadRoutes)
+        }
+        try {
+            callRpc(config, "upsert_athlete_walk_routes", body)
+        } catch (err: RpcException) {
+            if (!isMissingFunctionError(err)) throw err
         }
     }
 
@@ -151,7 +235,15 @@ class SupabaseSyncClient {
                 put("p_start_date", startDate)
                 put("p_end_date", endDate)
             }
-            val arr = JSONArray(callRpc(config, "get_group_leaderboard", body))
+            val arr = try {
+                JSONArray(callRpc(config, "get_group_leaderboard_with_routes", body))
+            } catch (err: RpcException) {
+                if (isMissingFunctionError(err)) {
+                    JSONArray(callRpc(config, "get_group_leaderboard", body))
+                } else {
+                    throw err
+                }
+            }
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
@@ -163,12 +255,103 @@ class SupabaseSyncClient {
                             totalSteps = obj.optInt("total_steps", 0),
                             totalMeters = obj.optDouble("total_meters", 0.0),
                             activeDays = obj.optInt("active_days", 0),
+                            routeCount = obj.optInt("route_count", 0),
+                            isLiveWalking = obj.optBoolean("is_live", false),
+                            previewPoints = parsePointsArray(obj.optJSONArray("preview_points")),
                             isMe = devId == config.deviceId
                         )
                     )
                 }
             }
         }
+    }
+
+    suspend fun fetchMemberRoutes(
+        config: CloudConfig,
+        groupId: String,
+        targetDeviceId: String,
+        startDate: String,
+        endDate: String
+    ): Result<List<MemberRoute>> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(config.isConfigured) { "Configure Supabase first." }
+            val body = JSONObject().apply {
+                put("p_group_id", groupId)
+                put("p_requester_device_id", config.deviceId)
+                put("p_target_device_id", targetDeviceId)
+                put("p_start_date", startDate)
+                put("p_end_date", endDate)
+            }
+            val arr = JSONArray(callRpc(config, "get_member_routes", body))
+            parseMemberRoutesArray(arr)
+        }
+    }
+
+    suspend fun fetchGroupRoutes(
+        config: CloudConfig,
+        groupId: String,
+        startDate: String,
+        endDate: String
+    ): Result<List<MemberRoute>> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(config.isConfigured) { "Configure Supabase first." }
+            val body = JSONObject().apply {
+                put("p_group_id", groupId)
+                put("p_requester_device_id", config.deviceId)
+                put("p_start_date", startDate)
+                put("p_end_date", endDate)
+            }
+            val arr = JSONArray(callRpc(config, "get_group_routes", body))
+            parseMemberRoutesArray(arr)
+        }
+    }
+
+    private fun parseMemberRoutesArray(arr: JSONArray): List<MemberRoute> = buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val points = parsePointsArray(obj.optJSONArray("points_json"))
+            if (points.size < 2) continue
+            add(
+                MemberRoute(
+                    remoteId = obj.optLong("client_walk_id", (i + 1).toLong()),
+                    deviceId = obj.optString("device_id"),
+                    displayName = obj.optString("display_name"),
+                    date = obj.optString("date"),
+                    title = obj.optString("title", "Walk"),
+                    startTimeMs = obj.optLong("start_time_ms", 0L),
+                    endTimeMs = obj.optLong("end_time_ms", 0L),
+                    steps = obj.optInt("steps", 0),
+                    distanceMeters = obj.optDouble("distance_meters", 0.0),
+                    points = points,
+                    isLive = obj.optBoolean("is_live", false)
+                )
+            )
+        }
+    }
+
+    private fun parsePointsArray(arr: JSONArray?): List<RoutePoint> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val lat = p.optDouble("lat", Double.NaN)
+                val lng = p.optDouble("lng", Double.NaN)
+                if (lat.isNaN() || lng.isNaN()) continue
+                add(
+                    RoutePoint(
+                        lat = lat,
+                        lng = lng,
+                        timestampMs = p.optLong("ts", p.optLong("timestampMs", 0L))
+                    )
+                )
+            }
+        }
+    }
+
+    private fun isMissingFunctionError(err: RpcException): Boolean {
+        if (err.statusCode == 404) return true
+        val msg = err.message.orEmpty().lowercase(Locale.US)
+        return msg.contains("could not find") || msg.contains("pgrst202") || msg.contains("does not exist")
     }
 
     private fun callRpc(config: CloudConfig, fnName: String, body: JSONObject): String {
@@ -195,7 +378,7 @@ class SupabaseSyncClient {
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?: "HTTP $code"
-            throw IllegalStateException(message)
+            throw RpcException(code, message)
         }
         return text.ifBlank { "[]" }
     }
@@ -203,6 +386,93 @@ class SupabaseSyncClient {
     companion object {
         private const val INVITE_WEB_BASE =
             "https://himanshukesarwani-dev.github.io/traillog-android/join/"
+        internal const val MAX_SYNC_POINTS_PER_WALK = 160
+
+        fun collectRoutesForWindow(
+            deviceId: String,
+            displayName: String,
+            walks: List<WalkSession>,
+            liveWalk: LiveWalkSnapshot?,
+            startDate: String,
+            endDate: String,
+            today: String = LocalDate.now().toString()
+        ): List<MemberRoute> {
+            val resumingId = if (liveWalk?.isRecording == true) liveWalk.resumingWalkId else 0L
+            val result = mutableListOf<MemberRoute>()
+
+            for (walk in walks) {
+                if (walk.date < startDate || walk.date > endDate) continue
+                if (walk.points.size < 2) continue
+                if (resumingId > 0L && walk.id == resumingId) continue
+                result.add(
+                    MemberRoute(
+                        remoteId = walk.id,
+                        deviceId = deviceId,
+                        displayName = displayName,
+                        date = walk.date,
+                        title = walk.title,
+                        startTimeMs = walk.startTimeMs,
+                        endTimeMs = walk.endTimeMs,
+                        steps = walk.steps,
+                        distanceMeters = walk.distanceMeters,
+                        points = walk.points,
+                        isLive = false
+                    )
+                )
+            }
+
+            if (liveWalk != null &&
+                liveWalk.isRecording &&
+                liveWalk.points.size >= 2 &&
+                today >= startDate &&
+                today <= endDate
+            ) {
+                val endMs = liveWalk.points.lastOrNull()?.timestampMs
+                    ?.coerceAtLeast(liveWalk.startTimeMs)
+                    ?: System.currentTimeMillis().coerceAtLeast(liveWalk.startTimeMs)
+                val liveId = if (liveWalk.resumingWalkId > 0L) liveWalk.resumingWalkId else -1L
+                val existingTitle = if (liveWalk.resumingWalkId > 0L) {
+                    walks.firstOrNull { it.id == liveWalk.resumingWalkId }?.title
+                } else {
+                    null
+                }
+                result.add(
+                    0,
+                    MemberRoute(
+                        remoteId = liveId,
+                        deviceId = deviceId,
+                        displayName = displayName,
+                        date = today,
+                        title = existingTitle ?: inferLiveWalkTitle(liveWalk.startTimeMs),
+                        startTimeMs = liveWalk.startTimeMs,
+                        endTimeMs = endMs,
+                        steps = liveWalk.steps,
+                        distanceMeters = liveWalk.distanceMeters,
+                        points = liveWalk.points,
+                        isLive = true
+                    )
+                )
+            }
+            return result
+        }
+
+        internal fun downsampleRoutePoints(points: List<RoutePoint>, maxPoints: Int): List<RoutePoint> {
+            if (points.size <= maxPoints || maxPoints < 2) return points
+            val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
+            return List(maxPoints) { idx ->
+                val rawIdx = (idx * step).toInt().coerceIn(0, points.lastIndex)
+                points[rawIdx]
+            }
+        }
+
+        private fun inferLiveWalkTitle(startMs: Long): String {
+            val hour = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).hour
+            return when {
+                hour < 12 -> "Morning Walk"
+                hour < 17 -> "Afternoon Walk"
+                else -> "Evening Walk"
+            }
+        }
 
         fun extractInviteCode(raw: String): String {
             val trimmed = raw.trim()

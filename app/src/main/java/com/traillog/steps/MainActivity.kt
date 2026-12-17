@@ -75,11 +75,14 @@ import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.StepsViewModel
 import com.traillog.steps.ui.components.DayWalksSheet
+import com.traillog.steps.ui.components.MemberRoutesSheet
+import com.traillog.steps.ui.components.MultiRouteMapDialog
 import com.traillog.steps.ui.components.RouteDetailDialog
 import com.traillog.steps.ui.screens.CloudSetupSheet
 import com.traillog.steps.ui.screens.CompeteScreen
@@ -182,10 +185,18 @@ private fun TrailLogRoot(
     val leaderboardPeriod by viewModel.leaderboardPeriod.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
     val pendingInviteCode by viewModel.pendingInviteCode.collectAsState()
+    val selectedMemberEntry by viewModel.selectedMemberEntry.collectAsState()
+    val memberRoutes by viewModel.memberRoutes.collectAsState()
+    val memberRoutesLoading by viewModel.memberRoutesLoading.collectAsState()
+    val memberRoutesError by viewModel.memberRoutesError.collectAsState()
+    val groupRoutes by viewModel.groupRoutes.collectAsState()
+    val roomMapOpen by viewModel.roomMapOpen.collectAsState()
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var selectedWalk by remember { mutableStateOf<WalkSession?>(null) }
     var inspectingLiveWalk by remember { mutableStateOf(false) }
+    var selectedFriendRoute by remember { mutableStateOf<MemberRoute?>(null) }
+    var inspectingMemberAllOnMap by remember { mutableStateOf(false) }
     var selectedDayDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
     var inviteQrGroup by remember { mutableStateOf<SocialGroup?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -540,6 +551,15 @@ private fun TrailLogRoot(
                     onStopPolling = { viewModel.stopRealtimeLeaderboardPolling() },
                     onSelectGroup = { viewModel.selectGroup(it) },
                     onSelectPeriod = { viewModel.setLeaderboardPeriod(it) },
+                    onSelectMember = { entry ->
+                        inspectingMemberAllOnMap = false
+                        selectedFriendRoute = null
+                        viewModel.openMemberRoutes(entry)
+                    },
+                    onOpenRoomMap = {
+                        selectedFriendRoute = null
+                        viewModel.openRoomMap()
+                    },
                     onOpenRoomInviteQr = { group -> inviteQrGroup = group },
                     onScanQrToJoin = launchQrScanner,
                     onOpenCreateGroup = { showCreateGroupSheet = true },
@@ -607,6 +627,73 @@ private fun TrailLogRoot(
                     selectedWalk = null
                     scope.launch { snackbarHostState.showSnackbar("Route deleted") }
                 }
+            )
+        }
+    }
+
+    val activeFriendRoute = selectedFriendRoute
+    val activeMember = selectedMemberEntry
+    val activeGroup = selectedGroup
+    when {
+        activeFriendRoute != null -> {
+            val ownerName = activeFriendRoute.displayName.ifBlank {
+                activeMember?.displayName.orEmpty()
+            }
+            val sub = when {
+                activeFriendRoute.isLive && ownerName.isNotBlank() -> "$ownerName · Walking now"
+                activeFriendRoute.isLive -> "Walking now · Live map"
+                ownerName.isNotBlank() -> "$ownerName · ${leaderboardPeriod.label}"
+                else -> null
+            }
+            RouteDetailDialog(
+                walk = activeFriendRoute.toWalkSession(),
+                onDismiss = { selectedFriendRoute = null },
+                onDelete = {},
+                isLive = activeFriendRoute.isLive,
+                canDelete = false,
+                subtitleOverride = sub
+            )
+        }
+
+        inspectingMemberAllOnMap && activeMember != null -> {
+            val count = memberRoutes.size
+            MultiRouteMapDialog(
+                title = "${activeMember.displayName}'s Paths",
+                subtitle = "${leaderboardPeriod.label} · $count ${if (count == 1) "path" else "paths"}",
+                routes = memberRoutes,
+                errorMessage = memberRoutesError,
+                onDismiss = { inspectingMemberAllOnMap = false },
+                onInspectSingleRoute = { route -> selectedFriendRoute = route }
+            )
+        }
+
+        roomMapOpen && activeGroup != null -> {
+            val count = groupRoutes.size
+            val walkers = groupRoutes.map { it.deviceId }.distinct().size
+            MultiRouteMapDialog(
+                title = "${activeGroup.name} Map",
+                subtitle = "${leaderboardPeriod.label} · $count ${if (count == 1) "path" else "paths"} · $walkers ${if (walkers == 1) "walker" else "walkers"}",
+                routes = groupRoutes,
+                errorMessage = memberRoutesError,
+                onDismiss = { viewModel.closeRoomMap() },
+                onInspectSingleRoute = { route -> selectedFriendRoute = route }
+            )
+        }
+
+        activeMember != null -> {
+            MemberRoutesSheet(
+                member = activeMember,
+                periodLabel = leaderboardPeriod.label,
+                routes = memberRoutes,
+                isLoading = memberRoutesLoading,
+                errorMessage = memberRoutesError,
+                onDismiss = {
+                    inspectingMemberAllOnMap = false
+                    selectedFriendRoute = null
+                    viewModel.closeMemberRoutes()
+                },
+                onOpenRoute = { route -> selectedFriendRoute = route },
+                onOpenAllOnMap = { inspectingMemberAllOnMap = true }
             )
         }
     }

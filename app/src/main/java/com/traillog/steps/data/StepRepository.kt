@@ -29,6 +29,8 @@ class StepRepository private constructor(context: Context) {
     @Volatile
     private var lastRealtimePushMs: Long = 0L
     @Volatile
+    private var lastRealtimeRoutePushMs: Long = 0L
+    @Volatile
     private var trailingPushJob: Job? = null
 
     private val _entries = MutableStateFlow<List<DailyStepEntry>>(emptyList())
@@ -146,39 +148,63 @@ class StepRepository private constructor(context: Context) {
         return addedDelta
     }
 
-    private fun scheduleRealtimePush() {
+    private fun scheduleRealtimePush(includeRoutes: Boolean = false) {
         val cfg = _cloudConfig.value
         if (!cfg.isConfigured) return
         val now = System.currentTimeMillis()
         val elapsed = now - lastRealtimePushMs
         if (elapsed >= REALTIME_PUSH_MIN_INTERVAL_MS) {
             lastRealtimePushMs = now
+            val pushRoutes = includeRoutes || (now - lastRealtimeRoutePushMs >= REALTIME_ROUTE_PUSH_INTERVAL_MS)
+            if (pushRoutes) lastRealtimeRoutePushMs = now
             trailingPushJob?.cancel()
-            realtimeScope.launch { pushTodayToCloud(cfg) }
+            realtimeScope.launch { pushTodayToCloud(cfg, syncRoutes = pushRoutes) }
         } else if (trailingPushJob?.isActive != true) {
             val waitMs = REALTIME_PUSH_MIN_INTERVAL_MS - elapsed
+            val shouldSyncRoutes = includeRoutes
             trailingPushJob = realtimeScope.launch {
                 delay(waitMs)
-                lastRealtimePushMs = System.currentTimeMillis()
-                pushTodayToCloud(_cloudConfig.value)
+                val ts = System.currentTimeMillis()
+                lastRealtimePushMs = ts
+                val pushRoutes = shouldSyncRoutes || (ts - lastRealtimeRoutePushMs >= REALTIME_ROUTE_PUSH_INTERVAL_MS)
+                if (pushRoutes) lastRealtimeRoutePushMs = ts
+                pushTodayToCloud(_cloudConfig.value, syncRoutes = pushRoutes)
             }
         }
     }
 
-    private suspend fun pushTodayToCloud(cfg: CloudConfig) {
+    private suspend fun pushTodayToCloud(cfg: CloudConfig, syncRoutes: Boolean = false) {
         if (!cfg.isConfigured) return
         val today = LocalDate.now().toString()
         val todaySteps: Int
         val todayMeters: Double
+        val todayWalks: List<WalkSession>
+        val liveSnapshot = _liveWalk.value
         synchronized(lock) {
             todaySteps = _entries.value.firstOrNull { it.date == today }?.steps ?: 0
-            todayMeters = _walks.value.filter { it.date == today }.sumOf { it.distanceMeters }
+            todayWalks = _walks.value.filter { it.date == today }
+            todayMeters = todayWalks.sumOf { it.distanceMeters } +
+                if (liveSnapshot.isRecording && liveSnapshot.resumingWalkId <= 0L) liveSnapshot.distanceMeters else 0.0
         }
-        realtimeSyncClient.syncTodayRealtime(cfg, today, todaySteps, todayMeters)
+        realtimeSyncClient.syncTodayRealtime(
+            config = cfg,
+            todayDate = today,
+            todaySteps = todaySteps,
+            todayMappedMeters = todayMeters,
+            todayWalks = todayWalks,
+            liveWalk = liveSnapshot,
+            syncRoutes = syncRoutes
+        )
     }
 
     fun updateLiveWalk(snapshot: LiveWalkSnapshot) {
+        val prev = _liveWalk.value
         _liveWalk.value = snapshot
+        if (prev.isRecording != snapshot.isRecording ||
+            (snapshot.isRecording && snapshot.points.size >= 2 && snapshot.points.size != prev.points.size)
+        ) {
+            scheduleRealtimePush(includeRoutes = true)
+        }
     }
 
     fun findLatestWalkForDate(date: String): WalkSession? {
@@ -196,7 +222,7 @@ class StepRepository private constructor(context: Context) {
             _walks.value = db.getAllWalkSessions()
         }
         TrailLogWidgetProvider.requestUpdate(appContext)
-        scheduleRealtimePush()
+        scheduleRealtimePush(includeRoutes = true)
     }
 
     fun deleteWalkSession(walkId: Long) {
@@ -204,6 +230,7 @@ class StepRepository private constructor(context: Context) {
             db.deleteWalkSession(walkId)
             _walks.value = db.getAllWalkSessions()
         }
+        scheduleRealtimePush(includeRoutes = true)
     }
 
     fun saveNote(date: String, note: String, tag: WalkTag) {
@@ -445,6 +472,7 @@ class StepRepository private constructor(context: Context) {
         private const val DEFAULT_SUPABASE_ANON_KEY =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpodHV1dWxiZWhwdmF6cmRlbHNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNTY0OTMsImV4cCI6MjExMjYzMjQ5M30.zimZwzcYrpql0HAzXC-yl-9XxW7d1QtBOe0otxsPl1g"
         private const val REALTIME_PUSH_MIN_INTERVAL_MS = 8_000L
+        private const val REALTIME_ROUTE_PUSH_INTERVAL_MS = 16_000L
         private const val BOOT_DRIFT_TOLERANCE_MS = 120_000L
         private const val VEHICLE_STALE_TIMEOUT_MS = 3 * 60_000L
         private const val CROSS_DAY_SANITY_CAP = 50_000
