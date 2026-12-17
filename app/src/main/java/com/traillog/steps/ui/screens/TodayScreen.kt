@@ -1,6 +1,7 @@
 package com.traillog.steps.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ fun TodayScreen(
     onRequestBackgroundLocation: () -> Unit,
     onRequestUnrestrictedBattery: () -> Unit,
     onForceFinishWalk: () -> Unit,
+    onOpenLiveWalk: () -> Unit,
     onOpenWalk: (WalkSession) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -183,6 +185,7 @@ fun TodayScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(TrailPalette.StoneSurface)
+                    .clickable(onClick = onOpenLiveWalk)
                     .padding(12.dp)
             ) {
                 Box(
@@ -203,6 +206,11 @@ fun TodayScreen(
                             lapSummary = liveLapSummary,
                             interactive = false,
                             modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(onClick = onOpenLiveWalk)
                         )
                     }
                     if (liveLapSummary.completedRounds >= 1) {
@@ -239,11 +247,18 @@ fun TodayScreen(
                     } else {
                         ""
                     }
-                    Text(
-                        text = "Walking now · $liveRoundPrefix%.2f km".format(liveWalk.distanceMeters / 1000.0),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TrailPalette.Vermilion
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Walking now · $liveRoundPrefix%.2f km".format(liveWalk.distanceMeters / 1000.0),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TrailPalette.Vermilion
+                        )
+                        Text(
+                            text = "Tap map to zoom",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TrailPalette.InkSecondary
+                        )
+                    }
                     Button(
                         onClick = onForceFinishWalk,
                         shape = RoundedCornerShape(12.dp),

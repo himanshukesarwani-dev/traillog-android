@@ -32,8 +32,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -369,7 +372,9 @@ fun WalkSessionItem(
 fun RouteDetailDialog(
     walk: WalkSession,
     onDismiss: () -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Long) -> Unit,
+    isLive: Boolean = false,
+    onSaveLiveWalk: (() -> Unit)? = null
 ) {
     val nf = NumberFormat.getIntegerInstance()
     var confirmDelete by remember { mutableStateOf(false) }
@@ -378,6 +383,7 @@ fun RouteDetailDialog(
     }
     // 0 means "All rounds"; > 0 highlights that specific round number
     var selectedLapNumber by remember(walk.id) { mutableIntStateOf(0) }
+    var recenterTrigger by remember(walk.id) { mutableIntStateOf(0) }
     val prettyDate = remember(walk.date) {
         runCatching {
             LocalDate.parse(walk.date)
@@ -411,17 +417,35 @@ fun RouteDetailDialog(
                         color = TrailPalette.InkPrimary
                     )
                     Text(
-                        text = "$prettyDate · ${formatTimeRange(walk.startTimeMs, walk.endTimeMs)}",
+                        text = if (isLive) {
+                            "Walking now · Live map"
+                        } else {
+                            "$prettyDate · ${formatTimeRange(walk.startTimeMs, walk.endTimeMs)}"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TrailPalette.InkSecondary
+                        color = if (isLive) TrailPalette.Vermilion else TrailPalette.InkSecondary
                     )
                 }
-                IconButton(onClick = { confirmDelete = !confirmDelete }) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete walk",
-                        tint = TrailPalette.InkSecondary
-                    )
+                if (isLive && onSaveLiveWalk != null) {
+                    Button(
+                        onClick = onSaveLiveWalk,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TrailPalette.InkPrimary,
+                            contentColor = TrailPalette.PuttyGround
+                        ),
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text("Save Walk", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    IconButton(onClick = { confirmDelete = !confirmDelete }) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete walk",
+                            tint = TrailPalette.InkSecondary
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(
@@ -477,9 +501,37 @@ fun RouteDetailDialog(
                         points = walk.points,
                         lapSummary = lapSummary,
                         selectedLapNumber = activeLapFilter,
+                        recenterTrigger = recenterTrigger,
                         interactive = true,
                         modifier = Modifier.fillMaxSize()
                     )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = TrailPalette.PuttyGround.copy(alpha = 0.90f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { recenterTrigger++ }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CenterFocusWeak,
+                                contentDescription = "Fit route",
+                                tint = TrailPalette.InkPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Fit",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TrailPalette.InkPrimary
+                            )
+                        }
+                    }
                 } else {
                     RoutePathThumbnail(
                         points = walk.points,
@@ -739,6 +791,7 @@ fun OsmRouteMapView(
     points: List<RoutePoint>,
     lapSummary: RouteLapSummary? = null,
     selectedLapNumber: Int? = null,
+    recenterTrigger: Int = 0,
     interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -748,6 +801,8 @@ fun OsmRouteMapView(
     val analyzed = remember(points, lapSummary) {
         lapSummary ?: RouteLapAnalyzer.analyze(points)
     }
+    var hasFittedBounds by remember { mutableStateOf(false) }
+    var lastRecenterTrigger by remember { mutableIntStateOf(recenterTrigger) }
     val darkTileFilter = remember {
         // Luminance invert keeping natural green parks, amber roads, and blue water on charcoal ground
         ColorMatrixColorFilter(
@@ -770,7 +825,11 @@ fun OsmRouteMapView(
             }
 
             override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-                return if (interactive) super.dispatchTouchEvent(ev) else false
+                if (interactive) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return super.dispatchTouchEvent(ev)
+                }
+                return false
             }
         }.apply {
             setTileSource(TileSourceFactory.MAPNIK)
@@ -916,13 +975,18 @@ fun OsmRouteMapView(
                     centerLat - halfLat,
                     centerLng - halfLng
                 )
-                view.post {
-                    if (view.width > 0 && view.height > 0) {
-                        val pad = if (interactive) 88 else 52
-                        view.zoomToBoundingBox(clampedBox, false, pad, 18.0, null)
-                    } else {
-                        view.controller.setZoom(16.5)
-                        view.controller.setCenter(geoPoints.first())
+                val shouldFitBounds = !interactive || !hasFittedBounds || recenterTrigger != lastRecenterTrigger
+                if (shouldFitBounds) {
+                    hasFittedBounds = true
+                    lastRecenterTrigger = recenterTrigger
+                    view.post {
+                        if (view.width > 0 && view.height > 0) {
+                            val pad = if (interactive) 88 else 52
+                            view.zoomToBoundingBox(clampedBox, false, pad, 18.0, null)
+                        } else {
+                            view.controller.setZoom(16.5)
+                            view.controller.setCenter(geoPoints.first())
+                        }
                     }
                 }
             }

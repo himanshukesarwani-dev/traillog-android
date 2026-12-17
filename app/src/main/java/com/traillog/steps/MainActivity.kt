@@ -185,6 +185,7 @@ private fun TrailLogRoot(
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     var selectedWalk by remember { mutableStateOf<WalkSession?>(null) }
+    var inspectingLiveWalk by remember { mutableStateOf(false) }
     var selectedDayDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
     var inviteQrGroup by remember { mutableStateOf<SocialGroup?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -513,6 +514,7 @@ private fun TrailLogRoot(
                     onRequestBackgroundLocation = requestBackgroundLocation,
                     onRequestUnrestrictedBattery = requestUnrestrictedBattery,
                     onForceFinishWalk = { viewModel.finishWalkNow() },
+                    onOpenLiveWalk = { inspectingLiveWalk = true },
                     onOpenWalk = { walk -> selectedWalk = walk }
                 )
 
@@ -549,7 +551,37 @@ private fun TrailLogRoot(
         }
     }
 
-    if (selectedWalk == null) {
+    LaunchedEffect(liveWalk.isRecording) {
+        if (!liveWalk.isRecording) {
+            inspectingLiveWalk = false
+        }
+    }
+
+    if (inspectingLiveWalk && liveWalk.isRecording) {
+        val endMs = liveWalk.points.lastOrNull()?.timestampMs
+            ?.coerceAtLeast(liveWalk.startTimeMs)
+            ?: System.currentTimeMillis().coerceAtLeast(liveWalk.startTimeMs)
+        val liveSession = WalkSession(
+            id = if (liveWalk.resumingWalkId > 0L) liveWalk.resumingWalkId else -1L,
+            date = todayKey,
+            title = "Active Walk",
+            startTimeMs = liveWalk.startTimeMs,
+            endTimeMs = endMs,
+            steps = liveWalk.steps,
+            distanceMeters = liveWalk.distanceMeters,
+            points = liveWalk.points
+        )
+        RouteDetailDialog(
+            walk = liveSession,
+            onDismiss = { inspectingLiveWalk = false },
+            onDelete = {},
+            isLive = true,
+            onSaveLiveWalk = {
+                viewModel.finishWalkNow()
+                inspectingLiveWalk = false
+            }
+        )
+    } else if (selectedWalk == null) {
         selectedDayDetail?.let { (dateKey, label) ->
             val liveDaySteps = entries.firstOrNull { it.date == dateKey }?.steps ?: 0
             val liveDayWalks = walks.filter { it.date == dateKey }
@@ -565,16 +597,18 @@ private fun TrailLogRoot(
         }
     }
 
-    selectedWalk?.let { walk ->
-        RouteDetailDialog(
-            walk = walk,
-            onDismiss = { selectedWalk = null },
-            onDelete = { walkId ->
-                viewModel.deleteWalk(walkId)
-                selectedWalk = null
-                scope.launch { snackbarHostState.showSnackbar("Route deleted") }
-            }
-        )
+    if (!inspectingLiveWalk) {
+        selectedWalk?.let { walk ->
+            RouteDetailDialog(
+                walk = walk,
+                onDismiss = { selectedWalk = null },
+                onDelete = { walkId ->
+                    viewModel.deleteWalk(walkId)
+                    selectedWalk = null
+                    scope.launch { snackbarHostState.showSnackbar("Route deleted") }
+                }
+            )
+        }
     }
 
     if (showSettingsSheet) {
