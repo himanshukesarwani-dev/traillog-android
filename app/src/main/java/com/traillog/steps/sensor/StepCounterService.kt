@@ -7,8 +7,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
@@ -61,11 +63,18 @@ class StepCounterService : Service(), SensorEventListener {
     private var imuRegistered = false
     private var detectorFlushCounter = 0
     private var lastVehicleProbeMs = 0L
+    private var lastServiceDate = LocalDate.now().toString()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val imuIdleStopRunnable = Runnable {
         unregisterImuVerification()
         stepFilter.onMotionStopped()
     }
+    private val dayRolloverReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            syncDayRolloverIfNeeded(forceUpdate = intent?.action == Intent.ACTION_DATE_CHANGED)
+        }
+    }
+    private var dayReceiverRegistered = false
 
     private val significantMotionListener = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
@@ -106,6 +115,35 @@ class StepCounterService : Service(), SensorEventListener {
             }
         )
         createNotificationChannel()
+        registerDayRolloverReceiver()
+    }
+
+    private fun registerDayRolloverReceiver() {
+        if (dayReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                dayRolloverReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            dayReceiverRegistered = true
+        }
+    }
+
+    private fun syncDayRolloverIfNeeded(forceUpdate: Boolean = false) {
+        val today = LocalDate.now().toString()
+        if (today != lastServiceDate || forceUpdate) {
+            lastServiceDate = today
+            repository.ensureTodayEntryInitialized()
+            updateNotification(currentTodaySteps())
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -548,6 +586,10 @@ class StepCounterService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         isServiceRunning = false
+        if (dayReceiverRegistered) {
+            runCatching { unregisterReceiver(dayRolloverReceiver) }
+            dayReceiverRegistered = false
+        }
         unregisterImuVerification()
         stopActivityUpdates()
         unregisterActivityTransitions()

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +49,7 @@ import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.PermissionReadiness
 import com.traillog.steps.data.RouteLapAnalyzer
+import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.TrackingStatus
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.components.OsmRouteMapView
@@ -78,12 +78,13 @@ fun TodayScreen(
     val todaySteps = todayEntry?.steps ?: 0
     val stepProgress = if (dailyGoal > 0) (todaySteps.toFloat() / dailyGoal).coerceIn(0f, 1f) else 0f
     val goalMet = todaySteps >= dailyGoal
-    val mappedMetersToday = todayWalks
-        .filter { !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
-        .sumOf { it.distanceMeters } +
-        if (liveWalk.isRecording && liveWalk.resumingWalkId > 0L) liveWalk.distanceMeters else 0.0
+    val mappedMetersToday = StepMetricsCalculator.computeMappedMetersToday(todayWalks, liveWalk)
     val visibleTodayWalks = todayWalks.filter { !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
-    val displayKm = if (mappedMetersToday > 0.0) mappedMetersToday / 1000.0 else (todaySteps * 0.74) / 1000.0
+    val displayKm = if (mappedMetersToday > 0.0) {
+        mappedMetersToday / 1000.0
+    } else {
+        (todaySteps * readiness.calibratedStrideMeters) / 1000.0
+    }
     val liveActiveMin = if (liveWalk.isRecording && liveWalk.distanceMeters >= 30.0) {
         (liveWalk.activeDurationMs() / 60_000L).toInt()
     } else {

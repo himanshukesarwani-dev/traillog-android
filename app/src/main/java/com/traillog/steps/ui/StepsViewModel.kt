@@ -19,6 +19,7 @@ import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.PermissionReadiness
 import com.traillog.steps.data.SocialGroup
+import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.StepRepository
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.data.TrackingStatus
@@ -59,6 +60,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     val dailyGoal: StateFlow<Int> = repository.dailyGoal
     val trackingEnabled: StateFlow<Boolean> = repository.trackingEnabled
     val darkTheme: StateFlow<Boolean> = repository.darkTheme
+    val streakReminderEnabled: StateFlow<Boolean> = repository.streakReminderEnabled
     val cloudConfig: StateFlow<CloudConfig> = repository.cloudConfig
 
     private val _trackingStatus = MutableStateFlow(resolveTrackingStatus())
@@ -125,11 +127,20 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                 rehydrateCachedOwnRows(repository.entries.value, repository.walks.value, live)
             }
         }
+        viewModelScope.launch {
+            repository.walks.collect { currentWalks ->
+                _readiness.value = _readiness.value.copy(
+                    calibratedStrideMeters = StepMetricsCalculator.estimateStrideMeters(currentWalks)
+                )
+                rehydrateCachedOwnRows(repository.entries.value, currentWalks, repository.liveWalk.value)
+            }
+        }
     }
 
     fun syncPermissionsAndService() {
         val status = resolveTrackingStatus()
         _trackingStatus.value = status
+        repository.ensureTodayEntryInitialized()
         _readiness.value = resolveReadiness()
         val ctx = getApplication<Application>()
         if (status == TrackingStatus.ACTIVE) {
@@ -183,6 +194,10 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleDarkTheme(enabled: Boolean) {
         repository.setDarkTheme(enabled)
+    }
+
+    fun toggleStreakReminder(enabled: Boolean) {
+        repository.setStreakReminderEnabled(enabled)
     }
 
     fun buildCsvExport(): String = repository.exportCsv()
@@ -691,10 +706,11 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         val streakStats = computeGoalStreakStats(entriesList, goal)
 
         val walksByDate = walksList.groupBy { it.date }
+        val strideM = StepMetricsCalculator.estimateStrideMeters(walksList)
         val totalKm = entriesList.sumOf { entry ->
             val dayWalks = walksByDate[entry.date].orEmpty()
             val mappedM = dayWalks.sumOf { it.distanceMeters }
-            if (mappedM > 0.0) mappedM / 1000.0 else (entry.steps * 0.74) / 1000.0
+            if (mappedM > 0.0) mappedM / 1000.0 else (entry.steps * strideM) / 1000.0
         }
 
         val best = activeEntries.maxByOrNull { it.steps }
@@ -778,13 +794,23 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         }
         val powerManager = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryOk = powerManager.isIgnoringBatteryOptimizations(ctx.packageName)
+        val sensorManager = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensorLabel = when {
+            sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null -> "Hardware pedometer"
+            sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null -> "Hardware detector"
+            sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null -> "Accelerometer fallback"
+            else -> "Unavailable"
+        }
+        val strideMeters = StepMetricsCalculator.estimateStrideMeters(walks.value)
 
         return PermissionReadiness(
             hasActivityRecognition = hasActivity,
             hasFineLocation = hasFine,
             hasBackgroundLocation = hasBg,
             hasNotifications = hasNotif,
-            isBatteryUnrestricted = batteryOk
+            isBatteryUnrestricted = batteryOk,
+            sensorModeLabel = sensorLabel,
+            calibratedStrideMeters = strideMeters
         )
     }
 
@@ -816,10 +842,19 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             val activeDays = windowEntries.count { it.steps > 0 }
             val todayStr = today.toString()
             val windowWalks = walksList.filter { it.date >= startDate && it.date <= endDate }
-            val liveOverlap = liveWalk != null && liveWalk.isRecording && liveWalk.resumingWalkId <= 0L &&
-                todayStr >= startDate && todayStr <= endDate
-            val localMeters = windowWalks.sumOf { it.distanceMeters } +
-                if (liveOverlap) (liveWalk?.distanceMeters ?: 0.0) else 0.0
+            val nonTodayMeters = windowWalks.filter { it.date != todayStr }.sumOf { it.distanceMeters }
+            val includeToday = todayStr in startDate..endDate
+            val todayMeters = if (includeToday) {
+                StepMetricsCalculator.computeMappedMetersToday(
+                    todayWalks = windowWalks.filter { it.date == todayStr },
+                    liveWalk = liveWalk
+                )
+            } else {
+                0.0
+            }
+            val liveOverlap = includeToday && liveWalk != null && liveWalk.isRecording
+            val localMeters = nonTodayMeters + todayMeters
+            val strideM = StepMetricsCalculator.estimateStrideMeters(walksList)
             val localRoutes = SupabaseSyncClient.collectRoutesForWindow(
                 deviceId = deviceId,
                 displayName = displayName,
@@ -837,7 +872,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     row.copy(
                         totalSteps = localSteps,
-                        totalMeters = maxOf(localMeters, (localSteps * 0.74).takeIf { localWalksEmpty(windowWalks, liveOverlap) } ?: localMeters),
+                        totalMeters = maxOf(localMeters, (localSteps * strideM).takeIf { localWalksEmpty(windowWalks, liveOverlap) } ?: localMeters),
                         activeDays = activeDays,
                         routeCount = maxOf(row.routeCount, localRoutes.size),
                         isLiveWalking = latest?.isLive == true || row.isLiveWalking,

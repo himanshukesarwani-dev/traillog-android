@@ -56,14 +56,12 @@ class TrailLogWidgetProvider : AppWidgetProvider() {
 
             val nf = NumberFormat.getIntegerInstance()
             val progressPct = ((todaySteps * 100L) / goal).toInt().coerceIn(0, 100)
+            val goalTag = if (todaySteps >= goal) "Goal met" else "Goal ${nf.format(goal)}"
             val subtitle = if (todayWalks.isNotEmpty()) {
                 val km = todayWalks.sumOf { it.distanceMeters } / 1000.0
-                "${todayWalks.size} walk${if (todayWalks.size == 1) "" else "s"} (%.1f km) • 7-day: %s".format(
-                    km,
-                    nf.format(weekSteps)
-                )
+                "${todayWalks.size} walk${if (todayWalks.size == 1) "" else "s"} (%.1f km) • $goalTag".format(km)
             } else {
-                "Goal ${nf.format(goal)} • 7-day: ${nf.format(weekSteps)}"
+                "$goalTag • 7-day: ${nf.format(weekSteps)}"
             }
 
             val openIntent = Intent(context, MainActivity::class.java)

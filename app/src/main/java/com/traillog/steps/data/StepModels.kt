@@ -160,7 +160,9 @@ data class PermissionReadiness(
     val hasFineLocation: Boolean,
     val hasBackgroundLocation: Boolean,
     val hasNotifications: Boolean,
-    val isBatteryUnrestricted: Boolean
+    val isBatteryUnrestricted: Boolean,
+    val sensorModeLabel: String = "Hardware pedometer",
+    val calibratedStrideMeters: Double = StepMetricsCalculator.DEFAULT_STRIDE_METERS
 ) {
     val isFullyHandsFree: Boolean
         get() = hasActivityRecognition &&
@@ -168,6 +170,82 @@ data class PermissionReadiness(
             hasBackgroundLocation &&
             hasNotifications &&
             isBatteryUnrestricted
+}
+
+object StepMetricsCalculator {
+    const val DEFAULT_STRIDE_METERS = 0.74
+    private const val MIN_CALIBRATION_STEPS = 200
+    private const val MIN_CALIBRATION_METERS = 150.0
+    private const val MIN_VALID_SAMPLE_STRIDE = 0.45
+    private const val MAX_VALID_SAMPLE_STRIDE = 1.15
+    private const val MIN_CLAMPED_STRIDE = 0.50
+    private const val MAX_CLAMPED_STRIDE = 1.05
+
+    fun computeMappedMetersToday(
+        todayWalks: List<WalkSession>,
+        liveWalk: LiveWalkSnapshot?
+    ): Double {
+        val finishedMeters = todayWalks
+            .filter { liveWalk == null || !liveWalk.isRecording || it.id != liveWalk.resumingWalkId }
+            .sumOf { it.distanceMeters }
+        val liveMeters = if (liveWalk != null && liveWalk.isRecording) liveWalk.distanceMeters else 0.0
+        return finishedMeters + liveMeters
+    }
+
+    fun estimateStrideMeters(walks: List<WalkSession>): Double {
+        val samples = walks
+            .asSequence()
+            .filter { it.steps >= MIN_CALIBRATION_STEPS && it.distanceMeters >= MIN_CALIBRATION_METERS }
+            .mapNotNull { w ->
+                val raw = w.distanceMeters / w.steps.toDouble()
+                raw.takeIf { it in MIN_VALID_SAMPLE_STRIDE..MAX_VALID_SAMPLE_STRIDE }
+            }
+            .take(15)
+            .toList()
+        if (samples.isEmpty()) return DEFAULT_STRIDE_METERS
+        val sorted = samples.sorted()
+        val median = if (sorted.size % 2 == 1) {
+            sorted[sorted.size / 2]
+        } else {
+            (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0
+        }
+        return median.coerceIn(MIN_CLAMPED_STRIDE, MAX_CLAMPED_STRIDE)
+    }
+
+    fun computeCurrentStreak(
+        entries: List<DailyStepEntry>,
+        dailyGoal: Int,
+        today: LocalDate = LocalDate.now()
+    ): Int {
+        val safeGoal = dailyGoal.coerceAtLeast(1)
+        val map = entries.associateBy { it.date }
+        val todayMet = (map[today.toString()]?.steps ?: 0) >= safeGoal
+        var streak = 0
+        var cursor = if (todayMet) today else today.minusDays(1)
+        while ((map[cursor.toString()]?.steps ?: 0) >= safeGoal) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    fun shouldSendStreakSaverReminder(
+        enabled: Boolean,
+        lastSentDate: String,
+        todayDate: String,
+        hourOfDay: Int,
+        minuteOfHour: Int,
+        todaySteps: Int,
+        dailyGoal: Int,
+        currentStreak: Int
+    ): Boolean {
+        if (!enabled || lastSentDate == todayDate) return false
+        if (todaySteps >= dailyGoal.coerceAtLeast(1)) return false
+        val totalMinutes = hourOfDay * 60 + minuteOfHour
+        val inEveningWindow = totalMinutes in (19 * 60 + 30)..(21 * 60 + 45)
+        if (!inEveningWindow) return false
+        return currentStreak >= 1 || todaySteps >= 100
+    }
 }
 
 data class WeeklySummary(

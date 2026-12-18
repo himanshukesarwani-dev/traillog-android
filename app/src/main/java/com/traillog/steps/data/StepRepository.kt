@@ -52,6 +52,9 @@ class StepRepository private constructor(context: Context) {
     private val _darkTheme = MutableStateFlow(loadDarkTheme())
     val darkTheme: StateFlow<Boolean> = _darkTheme.asStateFlow()
 
+    private val _streakReminderEnabled = MutableStateFlow(loadStreakReminderEnabled())
+    val streakReminderEnabled: StateFlow<Boolean> = _streakReminderEnabled.asStateFlow()
+
     private val _cloudConfig = MutableStateFlow(loadCloudConfig())
     val cloudConfig: StateFlow<CloudConfig> = _cloudConfig.asStateFlow()
 
@@ -71,6 +74,34 @@ class StepRepository private constructor(context: Context) {
             _walks.value = db.getAllWalkSessions()
         }
         TrailLogWidgetProvider.requestUpdate(appContext)
+    }
+
+    /**
+     * Ensures today's row exists at 0 right after midnight / morning rollover so the UI,
+     * notification, and home-screen widget never display stale yesterday totals.
+     */
+    fun ensureTodayEntryInitialized(): Boolean {
+        var created = false
+        synchronized(lock) {
+            val today = LocalDate.now().toString()
+            if (db.getEntry(today) == null) {
+                db.incrementStepsForDate(today, 0)
+                _entries.value = db.getAllEntries()
+                created = true
+            }
+        }
+        if (created) {
+            TrailLogWidgetProvider.requestUpdate(appContext)
+        }
+        return created
+    }
+
+    fun wasStreakReminderSentForDate(date: String): Boolean {
+        return prefs.getString(KEY_LAST_REMINDER_DATE, "") == date
+    }
+
+    fun markStreakReminderSentForDate(date: String) {
+        prefs.edit().putString(KEY_LAST_REMINDER_DATE, date).apply()
     }
 
     fun setInVehicle(inVehicle: Boolean, nowMs: Long = System.currentTimeMillis()) {
@@ -221,8 +252,7 @@ class StepRepository private constructor(context: Context) {
         synchronized(lock) {
             todaySteps = _entries.value.firstOrNull { it.date == today }?.steps ?: 0
             todayWalks = _walks.value.filter { it.date == today }
-            todayMeters = todayWalks.sumOf { it.distanceMeters } +
-                if (liveSnapshot.isRecording && liveSnapshot.resumingWalkId <= 0L) liveSnapshot.distanceMeters else 0.0
+            todayMeters = StepMetricsCalculator.computeMappedMetersToday(todayWalks, liveSnapshot)
         }
         return realtimeSyncClient.syncTodayRealtime(
             config = cfg,
@@ -303,6 +333,11 @@ class StepRepository private constructor(context: Context) {
     fun setDarkTheme(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
         _darkTheme.value = enabled
+    }
+
+    fun setStreakReminderEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STREAK_REMINDER, enabled).apply()
+        _streakReminderEnabled.value = enabled
     }
 
     fun updateCloudConfig(supabaseUrl: String, supabaseAnonKey: String, athleteName: String) {
@@ -509,6 +544,8 @@ class StepRepository private constructor(context: Context) {
 
     private fun loadDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
 
+    private fun loadStreakReminderEnabled(): Boolean = prefs.getBoolean(KEY_STREAK_REMINDER, true)
+
     private fun loadCloudConfig(): CloudConfig {
         var devId = prefs.getString(KEY_DEVICE_ID, null)
         if (devId.isNullOrBlank()) {
@@ -535,6 +572,8 @@ class StepRepository private constructor(context: Context) {
         private const val KEY_DAILY_GOAL = "daily_goal"
         private const val KEY_TRACKING_ENABLED = "tracking_enabled"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_STREAK_REMINDER = "streak_reminder_enabled"
+        private const val KEY_LAST_REMINDER_DATE = "last_streak_reminder_date"
         private const val KEY_SUPABASE_URL = "supabase_url"
         private const val KEY_SUPABASE_KEY = "supabase_anon_key"
         private const val KEY_ATHLETE_NAME = "athlete_name"

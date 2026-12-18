@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.traillog.steps.data.CloudConfig
+import com.traillog.steps.data.PermissionReadiness
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
 import java.util.Locale
@@ -64,15 +66,18 @@ fun SettingsSheet(
     dailyGoal: Int,
     trackingEnabled: Boolean,
     darkTheme: Boolean,
+    streakReminderEnabled: Boolean,
+    readiness: PermissionReadiness,
     cloudConfig: CloudConfig,
     onDismiss: () -> Unit,
     onToggleTracking: (Boolean) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onToggleStreakReminder: (Boolean) -> Unit,
     onOpenGoalEditor: () -> Unit,
     onOpenCloudSetup: () -> Unit,
     onExportJson: () -> Unit,
     onImportJson: () -> Unit,
-    onOpenBackgroundSetup: () -> Unit
+    onOpenTrackingHealth: () -> Unit
 ) {
     val nf = NumberFormat.getIntegerInstance()
 
@@ -155,6 +160,38 @@ fun SettingsSheet(
             }
             HorizontalDivider(color = TrailPalette.RuleLine)
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Streak Saver",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Text(
+                        text = "Evening nudge if goal not met",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+                Switch(
+                    checked = streakReminderEnabled,
+                    onCheckedChange = onToggleStreakReminder,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TrailPalette.PuttyGround,
+                        checkedTrackColor = TrailPalette.InkPrimary,
+                        uncheckedThumbColor = TrailPalette.InkSecondary,
+                        uncheckedTrackColor = TrailPalette.StoneSurface
+                    )
+                )
+            }
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
             SettingsRow(
                 label = "Name",
                 value = if (cloudConfig.isConfigured) cloudConfig.athleteName else "Set Name",
@@ -188,16 +225,151 @@ fun SettingsSheet(
             )
             HorizontalDivider(color = TrailPalette.RuleLine)
 
+            val healthReady = readiness.isFullyHandsFree && readiness.sensorModeLabel != "Unavailable"
             SettingsRow(
-                label = "Background Keep-Alive",
-                value = "Allow Autostart",
-                valueColor = TrailPalette.Vermilion,
+                label = "Tracking Health",
+                value = if (healthReady) "Ready" else "Needs attention",
+                valueColor = if (healthReady) TrailPalette.FitEmerald else TrailPalette.FitAmber,
                 onClick = {
                     onDismiss()
-                    onOpenBackgroundSetup()
+                    onOpenTrackingHealth()
                 }
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackingHealthSheet(
+    readiness: PermissionReadiness,
+    onDismiss: () -> Unit,
+    onRequestCorePermissions: () -> Unit,
+    onRequestBackgroundLocation: () -> Unit,
+    onRequestUnrestrictedBattery: () -> Unit,
+    onOpenOemAutostart: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = TrailPalette.StoneElevated,
+        contentColor = TrailPalette.InkPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp)
+        ) {
+            Text(
+                text = "Tracking Health",
+                style = MaterialTheme.typography.headlineSmall,
+                color = TrailPalette.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Phone sensor & background status for pocket step accuracy.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkSecondary
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            val sensorOk = readiness.sensorModeLabel != "Unavailable"
+            HealthCheckRow(
+                label = "Step Sensor",
+                status = readiness.sensorModeLabel,
+                ok = sensorOk
+            )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            HealthCheckRow(
+                label = "Calibrated Stride",
+                status = "%.2f m / step".format(readiness.calibratedStrideMeters),
+                ok = true
+            )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            HealthCheckRow(
+                label = "Physical Activity & Notifications",
+                status = if (readiness.hasActivityRecognition && readiness.hasNotifications) "Allowed" else "Allow",
+                ok = readiness.hasActivityRecognition && readiness.hasNotifications,
+                onClick = if (readiness.hasActivityRecognition && readiness.hasNotifications) null else onRequestCorePermissions
+            )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            HealthCheckRow(
+                label = "Location (\"All the time\")",
+                status = if (readiness.hasBackgroundLocation) "Allowed" else "Allow",
+                ok = readiness.hasBackgroundLocation,
+                onClick = if (readiness.hasBackgroundLocation) null else onRequestBackgroundLocation
+            )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            HealthCheckRow(
+                label = "Battery Optimization",
+                status = if (readiness.isBatteryUnrestricted) "Unrestricted" else "Restricting",
+                ok = readiness.isBatteryUnrestricted,
+                onClick = if (readiness.isBatteryUnrestricted) null else onRequestUnrestrictedBattery
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = {
+                    onDismiss()
+                    onOpenOemAutostart()
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = TrailPalette.FitBlue,
+                    contentColor = TrailPalette.OnVermilion
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text("Open Phone Autostart Settings", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthCheckRow(
+    label: String,
+    status: String,
+    ok: Boolean,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(if (ok) TrailPalette.FitEmerald else TrailPalette.FitAmber)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrailPalette.InkPrimary
+            )
+        }
+        Text(
+            text = status,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (onClick != null) TrailPalette.FitBlue else if (ok) TrailPalette.FitEmerald else TrailPalette.InkSecondary
+        )
     }
 }
 

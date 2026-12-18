@@ -101,6 +101,7 @@ import com.traillog.steps.ui.screens.OverviewScreen
 import com.traillog.steps.ui.screens.RoomInviteQrSheet
 import com.traillog.steps.ui.screens.SettingsSheet
 import com.traillog.steps.ui.screens.TodayScreen
+import com.traillog.steps.ui.screens.TrackingHealthSheet
 import com.traillog.steps.ui.screens.TrendsScreen
 import com.traillog.steps.ui.theme.TrailLogTheme
 import com.traillog.steps.ui.theme.TrailPalette
@@ -185,6 +186,7 @@ private fun TrailLogRoot(
     val trackingStatus by viewModel.trackingStatus.collectAsState()
     val trackingEnabled by viewModel.trackingEnabled.collectAsState()
     val darkTheme by viewModel.darkTheme.collectAsState()
+    val streakReminderEnabled by viewModel.streakReminderEnabled.collectAsState()
     val readiness by viewModel.readiness.collectAsState()
 
     val cloudConfig by viewModel.cloudConfig.collectAsState()
@@ -210,6 +212,7 @@ private fun TrailLogRoot(
     var selectedDayDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
     var inviteQrGroup by remember { mutableStateOf<SocialGroup?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showTrackingHealthSheet by remember { mutableStateOf(false) }
     var showGoalSheet by remember { mutableStateOf(false) }
     var showCreateGroupSheet by remember { mutableStateOf(false) }
     var showJoinGroupSheet by remember { mutableStateOf(false) }
@@ -559,6 +562,7 @@ private fun TrailLogRoot(
                     walks = walks,
                     analytics = overallAnalytics,
                     dailyGoal = dailyGoal,
+                    strideMeters = readiness.calibratedStrideMeters,
                     onOpenDay = { dateKey, label ->
                         selectedDayDetail = dateKey to label
                     }
@@ -744,15 +748,29 @@ private fun TrailLogRoot(
             dailyGoal = dailyGoal,
             trackingEnabled = trackingEnabled,
             darkTheme = darkTheme,
+            streakReminderEnabled = streakReminderEnabled,
+            readiness = readiness,
             cloudConfig = cloudConfig,
             onDismiss = { showSettingsSheet = false },
             onToggleTracking = { viewModel.toggleTracking(it) },
             onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
+            onToggleStreakReminder = { viewModel.toggleStreakReminder(it) },
             onOpenGoalEditor = { showGoalSheet = true },
             onOpenCloudSetup = { showCloudSetupSheet = true },
             onExportJson = { jsonExportLauncher.launch("walk-karo-doston-backup-$todayKey.json") },
             onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) },
-            onOpenBackgroundSetup = { openOemBackgroundSettings(context) }
+            onOpenTrackingHealth = { showTrackingHealthSheet = true }
+        )
+    }
+
+    if (showTrackingHealthSheet) {
+        TrackingHealthSheet(
+            readiness = readiness,
+            onDismiss = { showTrackingHealthSheet = false },
+            onRequestCorePermissions = requestCorePermissions,
+            onRequestBackgroundLocation = requestBackgroundLocation,
+            onRequestUnrestrictedBattery = requestUnrestrictedBattery,
+            onOpenOemAutostart = { openOemBackgroundSettings(context) }
         )
     }
 

@@ -428,7 +428,7 @@ class AutoWalkTracker(
         while (walkPoints.size >= 2) {
             val last = walkPoints.last()
             val prev = walkPoints[walkPoints.lastIndex - 1]
-            if (cutoffNowMs - last.timestampMs > 20_000L) break
+            if (cutoffNowMs - last.timestampMs > 45_000L) break
             val dist = haversineMeters(prev.lat, prev.lng, last.lat, last.lng)
             val dt = ((last.timestampMs - prev.timestampMs) / 1000.0).coerceAtLeast(1.0)
             if (dist / dt > RIDING_SUSPECT_SPEED_MPS) {
@@ -527,9 +527,9 @@ class AutoWalkTracker(
     }
 
     companion object {
-        private const val BURST_WINDOW_MS = 25_000L
-        private const val BURST_START_STEPS = 25
-        private const val ACTIVITY_MIN_STEPS_TO_START = 10
+        private const val BURST_WINDOW_MS = 20_000L
+        private const val BURST_START_STEPS = 12
+        private const val ACTIVITY_MIN_STEPS_TO_START = 6
         private const val CADENCE_WINDOW_MS = 12_000L
         private const val IDLE_TIMEOUT_MS = 30_000L
         private const val STILL_EXIT_GRACE_MS = 10_000L

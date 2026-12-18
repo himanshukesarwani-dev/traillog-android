@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.OverallAnalytics
+import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.WalkSession
 import com.traillog.steps.ui.theme.TrailPalette
 import java.text.NumberFormat
@@ -65,6 +66,7 @@ fun OverviewScreen(
     walks: List<WalkSession>,
     analytics: OverallAnalytics,
     dailyGoal: Int,
+    strideMeters: Double = StepMetricsCalculator.DEFAULT_STRIDE_METERS,
     onOpenDay: (dateKey: String, dateLabel: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,7 +96,7 @@ fun OverviewScreen(
     val selectedSteps = entryMap[selectedKey]?.steps ?: 0
     val selectedWalks = walksByDate[selectedKey].orEmpty()
     val mappedKm = selectedWalks.sumOf { it.distanceMeters } / 1000.0
-    val estKm = (selectedSteps * 0.74) / 1000.0
+    val estKm = (selectedSteps * strideMeters) / 1000.0
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

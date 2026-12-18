@@ -6,6 +6,7 @@ import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.SocialGroup
+import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.StepRepository
 import com.traillog.steps.data.SupabaseSyncClient
 import com.traillog.steps.data.WalkSession
@@ -903,5 +904,103 @@ class TrackingAccuracyTest {
 
         val committed = filter.filterCounterDelta(10, wallMs, hasStepDetector = true)
         assertEquals(10, committed)
+    }
+
+    @Test
+    fun liveMappedDistanceSumsNewAndResumedWalksWithoutDoubleCountingOrZeroing() {
+        val morning = WalkSession(
+            id = 10L,
+            date = "2026-12-18",
+            title = "Morning Walk",
+            startTimeMs = 1_000L,
+            endTimeMs = 2_000L,
+            steps = 2000,
+            distanceMeters = 1500.0,
+            points = emptyList()
+        )
+        // 1. Brand-new live walk (resumingWalkId == 0L) adds cleanly on top of morning walk
+        val newLive = LiveWalkSnapshot(
+            isRecording = true,
+            resumingWalkId = 0L,
+            distanceMeters = 820.0
+        )
+        assertEquals(2320.0, StepMetricsCalculator.computeMappedMetersToday(listOf(morning), newLive), 0.1)
+
+        // 2. Resumed park walk (resumingWalkId == 10L) excludes duplicate morning record & uses cumulative live meters
+        val resumedLive = LiveWalkSnapshot(
+            isRecording = true,
+            resumingWalkId = 10L,
+            distanceMeters = 2150.0
+        )
+        assertEquals(2150.0, StepMetricsCalculator.computeMappedMetersToday(listOf(morning), resumedLive), 0.1)
+
+        // 3. No live walk uses finished total
+        assertEquals(1500.0, StepMetricsCalculator.computeMappedMetersToday(listOf(morning), LiveWalkSnapshot()), 0.1)
+    }
+
+    @Test
+    fun strideCalibrationLearnsFromMappedWalksAndFallsBackCleanly() {
+        assertEquals(0.74, StepMetricsCalculator.estimateStrideMeters(emptyList()), 0.001)
+        val walks = listOf(
+            WalkSession(1L, "2026-12-16", "Walk 1", 1000L, 2000L, steps = 1000, distanceMeters = 800.0, points = emptyList()),
+            WalkSession(2L, "2026-12-17", "Walk 2", 1000L, 2000L, steps = 2000, distanceMeters = 1640.0, points = emptyList()),
+            WalkSession(3L, "2026-12-18", "Tiny", 1000L, 2000L, steps = 50, distanceMeters = 30.0, points = emptyList())
+        )
+        // Stride samples = [0.80, 0.82], median = 0.81
+        assertEquals(0.81, StepMetricsCalculator.estimateStrideMeters(walks), 0.001)
+    }
+
+    @Test
+    fun streakSaverReminderFiresOnceInEveningWindowOnlyWhenShortOfGoal() {
+        assertFalse(
+            StepMetricsCalculator.shouldSendStreakSaverReminder(
+                enabled = true,
+                lastSentDate = "",
+                todayDate = "2026-12-18",
+                hourOfDay = 14,
+                minuteOfHour = 0,
+                todaySteps = 6000,
+                dailyGoal = 8000,
+                currentStreak = 3
+            )
+        )
+        assertTrue(
+            StepMetricsCalculator.shouldSendStreakSaverReminder(
+                enabled = true,
+                lastSentDate = "2026-12-17",
+                todayDate = "2026-12-18",
+                hourOfDay = 20,
+                minuteOfHour = 15,
+                todaySteps = 6500,
+                dailyGoal = 8000,
+                currentStreak = 3
+            )
+        )
+        // Already notified today -> false
+        assertFalse(
+            StepMetricsCalculator.shouldSendStreakSaverReminder(
+                enabled = true,
+                lastSentDate = "2026-12-18",
+                todayDate = "2026-12-18",
+                hourOfDay = 20,
+                minuteOfHour = 45,
+                todaySteps = 6500,
+                dailyGoal = 8000,
+                currentStreak = 3
+            )
+        )
+        // Goal already met -> false
+        assertFalse(
+            StepMetricsCalculator.shouldSendStreakSaverReminder(
+                enabled = true,
+                lastSentDate = "",
+                todayDate = "2026-12-18",
+                hourOfDay = 20,
+                minuteOfHour = 15,
+                todaySteps = 8200,
+                dailyGoal = 8000,
+                currentStreak = 4
+            )
+        )
     }
 }
