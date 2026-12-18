@@ -598,6 +598,17 @@ private fun TrailLogRoot(
                     onOpenCreateGroup = { showCreateGroupSheet = true },
                     onOpenJoinGroup = { showJoinGroupSheet = true },
                     onOpenCloudSetup = { showCloudSetupSheet = true },
+                    onDeleteRoom = { group ->
+                        viewModel.deleteGroup(
+                            group = group,
+                            onSuccess = {
+                                scope.launch { snackbarHostState.showSnackbar("Removed ${group.name}") }
+                            },
+                            onError = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                    },
                     isVisible = pagerState.settledPage == 3
                 )
             }

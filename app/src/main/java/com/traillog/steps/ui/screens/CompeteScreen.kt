@@ -30,8 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +102,7 @@ fun CompeteScreen(
     onOpenCreateGroup: () -> Unit,
     onOpenJoinGroup: () -> Unit,
     onOpenCloudSetup: () -> Unit,
+    onDeleteRoom: (SocialGroup) -> Unit = {},
     isVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -114,6 +117,7 @@ fun CompeteScreen(
 
     val nf = NumberFormat.getIntegerInstance()
     val scope = rememberCoroutineScope()
+    var pendingDeleteGroup by remember { mutableStateOf<SocialGroup?>(null) }
 
     if (!cloudConfig.isConfigured) {
         Column(
@@ -447,22 +451,45 @@ fun CompeteScreen(
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
-                            Surface(
-                                shape = CircleShape,
-                                color = TrailPalette.StoneElevated,
-                                border = BorderStroke(1.dp, TrailPalette.RuleLine),
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onOpenRoomInviteQr(group) }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.QrCode2,
-                                        contentDescription = "Invite QR",
-                                        tint = TrailPalette.InkPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = TrailPalette.StoneElevated,
+                                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable { pendingDeleteGroup = group }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete room",
+                                            tint = TrailPalette.CrimsonError,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = TrailPalette.StoneElevated,
+                                    border = BorderStroke(1.dp, TrailPalette.RuleLine),
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onOpenRoomInviteQr(group) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.QrCode2,
+                                            contentDescription = "Invite QR",
+                                            tint = TrailPalette.InkPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -664,6 +691,39 @@ fun CompeteScreen(
                 }
             }
             }
+        }
+
+        val groupToDelete = pendingDeleteGroup
+        if (groupToDelete != null) {
+            AlertDialog(
+                onDismissRequest = { pendingDeleteGroup = null },
+                containerColor = TrailPalette.StoneSurface,
+                titleContentColor = TrailPalette.InkPrimary,
+                textContentColor = TrailPalette.InkSecondary,
+                title = { Text("Delete \"${groupToDelete.name}\"?") },
+                text = {
+                    Text("If you created this room, it will be deleted for all members. Otherwise, you will leave the room.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteGroup = null
+                            onDeleteRoom(groupToDelete)
+                        }
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = TrailPalette.CrimsonError,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteGroup = null }) {
+                        Text("Cancel", color = TrailPalette.InkSecondary)
+                    }
+                }
+            )
         }
     }
 }

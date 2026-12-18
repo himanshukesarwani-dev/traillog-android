@@ -503,3 +503,45 @@ grant execute on function public.upsert_athlete_walk_routes(text, text, text, te
 grant execute on function public.get_group_leaderboard_with_routes(uuid, text, text) to anon, authenticated;
 grant execute on function public.get_member_routes(uuid, text, text, text, text) to anon, authenticated;
 grant execute on function public.get_group_routes(uuid, text, text, text) to anon, authenticated;
+
+create or replace function public.delete_or_leave_group(
+    p_group_id uuid,
+    p_device_id text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_owner text;
+    v_remaining integer;
+begin
+    select created_by into v_owner
+    from public.groups
+    where id = p_group_id;
+
+    if v_owner is null then
+        return;
+    end if;
+
+    if v_owner = p_device_id then
+        delete from public.groups where id = p_group_id;
+        return;
+    end if;
+
+    delete from public.group_members
+    where group_id = p_group_id
+      and device_id = p_device_id;
+
+    select count(*)::int into v_remaining
+    from public.group_members
+    where group_id = p_group_id;
+
+    if coalesce(v_remaining, 0) = 0 then
+        delete from public.groups where id = p_group_id;
+    end if;
+end;
+$$;
+
+grant execute on function public.delete_or_leave_group(uuid, text) to anon, authenticated;

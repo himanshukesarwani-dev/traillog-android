@@ -198,6 +198,28 @@ class SupabaseSyncClient {
         }
     }
 
+    suspend fun deleteOrLeaveGroup(
+        config: CloudConfig,
+        groupId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(config.isConfigured) { "Configure Supabase first." }
+            val body = JSONObject().apply {
+                put("p_group_id", groupId)
+                put("p_device_id", config.deviceId)
+            }
+            try {
+                callRpc(config, "delete_or_leave_group", body)
+            } catch (err: RpcException) {
+                if (isMissingFunctionError(err)) {
+                    error("Update Supabase SQL schema (delete_or_leave_group) first.")
+                }
+                throw err
+            }
+            Unit
+        }
+    }
+
     suspend fun fetchMyGroups(config: CloudConfig): Result<List<SocialGroup>> =
         withContext(Dispatchers.IO) {
             runCatching {

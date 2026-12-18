@@ -422,6 +422,45 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteGroup(
+        group: SocialGroup,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val cfg = repository.cloudConfig.value
+        if (!cfg.isConfigured) {
+            onError("Connect Supabase first.")
+            return
+        }
+        viewModelScope.launch {
+            _syncBusy.value = true
+            _syncError.value = null
+            syncClient.deleteOrLeaveGroup(cfg, group.id)
+                .onSuccess {
+                    val remaining = _groups.value.filterNot { it.id == group.id }
+                    _groups.value = remaining
+                    _leaderboardsByGroup.value = _leaderboardsByGroup.value - group.id
+                    if (_selectedGroup.value?.id == group.id) {
+                        val next = remaining.firstOrNull()
+                        _selectedGroup.value = next
+                        if (next != null) {
+                            _leaderboard.value = _leaderboardsByGroup.value[next.id].orEmpty()
+                            loadLeaderboardForGroup(cfg, next.id, _leaderboardPeriod.value)
+                        } else {
+                            _leaderboard.value = emptyList()
+                        }
+                    }
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Could not delete room"
+                    _syncError.value = msg
+                    onError(msg)
+                }
+            _syncBusy.value = false
+        }
+    }
+
     fun openMemberRoutes(entry: LeaderboardEntry) {
         _selectedMemberEntry.value = entry
         _memberRoutes.value = emptyList()
