@@ -220,7 +220,6 @@ private fun TrailLogRoot(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showTrackingHealthSheet by remember { mutableStateOf(false) }
     var showGoalSheet by remember { mutableStateOf(false) }
-    var showUnknownSourcesDialog by remember { mutableStateOf(false) }
     var autoTriggeredInstallDigest by remember { mutableStateOf<String?>(null) }
     var showCreateGroupSheet by remember { mutableStateOf(false) }
     var showJoinGroupSheet by remember { mutableStateOf(false) }
@@ -311,7 +310,18 @@ private fun TrailLogRoot(
     val triggerInstall: () -> Unit = {
         when (viewModel.installReadyUpdate(context)) {
             InstallLaunchResult.LAUNCHED -> Unit
-            InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> showUnknownSourcesDialog = true
+            InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    unknownSourcesLauncher.launch(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                } else {
+                    viewModel.openUnknownSourcesSettings(context)
+                }
+            }
             InstallLaunchResult.MISSING_FILE -> Unit
         }
     }
@@ -575,86 +585,37 @@ private fun TrailLogRoot(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (val upd = appUpdateState) {
-                is AppUpdateUiState.Downloading -> {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = TrailPalette.VermilionTint,
+            val readyUpd = appUpdateState as? AppUpdateUiState.ReadyToInstall
+            if (readyUpd != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = TrailPalette.ForestGreenTint,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { triggerInstall() }
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Downloading update (${upd.progressPct}%)...",
+                            text = "Update ready",
                             style = MaterialTheme.typography.labelLarge,
-                            color = TrailPalette.FitBlue,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            color = TrailPalette.InkPrimary
+                        )
+                        Text(
+                            text = if (viewModel.canRequestPackageInstalls()) "Tap to update" else "Allow once & update",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TrailPalette.FitEmerald,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-                is AppUpdateUiState.ReadyToInstall -> {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = TrailPalette.ForestGreenTint,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { triggerInstall() }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "App update ready",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TrailPalette.InkPrimary
-                            )
-                            Text(
-                                text = if (viewModel.canRequestPackageInstalls()) "Install" else "Allow & Install",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TrailPalette.FitEmerald,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-                is AppUpdateUiState.Available -> {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = TrailPalette.VermilionTint,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { viewModel.downloadAppUpdate(upd.info) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Update ${upd.info.tagName} available",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TrailPalette.InkPrimary
-                            )
-                            Text(
-                                text = "Download",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TrailPalette.FitBlue,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-                else -> Unit
             }
 
             HorizontalPager(
@@ -896,43 +857,6 @@ private fun TrailLogRoot(
             onExportJson = { jsonExportLauncher.launch("walk-karo-doston-backup-$todayKey.json") },
             onImportJson = { jsonImportLauncher.launch(arrayOf("application/json", "*/*")) },
             onOpenTrackingHealth = { showTrackingHealthSheet = true }
-        )
-    }
-
-    if (showUnknownSourcesDialog) {
-        AlertDialog(
-            onDismissRequest = { showUnknownSourcesDialog = false },
-            containerColor = TrailPalette.StoneSurface,
-            titleContentColor = TrailPalette.InkPrimary,
-            textContentColor = TrailPalette.InkSecondary,
-            title = { Text("Allow App Installs") },
-            text = {
-                Text("Turn on \"Allow from this source\" once so Walk Karo Doston can install updates automatically for you.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showUnknownSourcesDialog = false
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            unknownSourcesLauncher.launch(
-                                Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        } else {
-                            viewModel.openUnknownSourcesSettings(context)
-                        }
-                    }
-                ) {
-                    Text("Open Settings", color = TrailPalette.FitBlue, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnknownSourcesDialog = false }) {
-                    Text("Later", color = TrailPalette.InkSecondary)
-                }
-            }
         )
     }
 

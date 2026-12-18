@@ -3,6 +3,8 @@ package com.traillog.steps.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -56,8 +58,16 @@ class AppUpdateManager(context: Context) {
 
     fun shouldRunAutoCheck(nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!isAutoUpdateEnabled()) return false
+        if (!hasInternetConnection()) return false
         val lastCheck = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
         return nowMs - lastCheck >= AUTO_CHECK_INTERVAL_MS
+    }
+
+    private fun hasInternetConnection(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     fun currentInstalledVersionLabel(): String {
@@ -307,7 +317,7 @@ class AppUpdateManager(context: Context) {
         private const val KEY_LOCAL_SHA_HEX = "local_apk_sha_hex"
         private const val KEY_TRIGGERED_DIGEST = "last_triggered_update_digest"
         private const val KEY_TRIGGERED_AT_MS = "last_triggered_update_at_ms"
-        private const val AUTO_CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000L
+        private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
         private const val LATEST_RELEASE_API =
             "https://api.github.com/repos/himanshukesarwani-dev/walk-karo-doston/releases/latest"
         private const val USER_AGENT = "WalkKaroDoston-Android"
