@@ -21,6 +21,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.traillog.steps.MainActivity
 import com.traillog.steps.R
+import com.traillog.steps.data.AppUpdateManager
+import com.traillog.steps.data.AppUpdateUiState
 import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.StepRepository
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -83,6 +85,7 @@ class StepSnapshotWorker(
         }
 
         maybeSendStreakSaverReminder(repository)
+        maybePreloadAppUpdateInBackground()
 
         val cloudConfig = repository.cloudConfig.value
         if (cloudConfig.isConfigured) {
@@ -168,6 +171,16 @@ class StepSnapshotWorker(
 
         manager.notify(REMINDER_NOTIFICATION_ID, notification)
         repository.markStreakReminderSentForDate(todayKey)
+    }
+
+    private suspend fun maybePreloadAppUpdateInBackground() {
+        val updater = AppUpdateManager(applicationContext)
+        updater.cleanupStaleUpdatesIfInstalled()
+        if (!updater.shouldRunAutoCheck()) return
+        val checkResult = updater.checkForUpdate().getOrNull() ?: return
+        if (checkResult is AppUpdateUiState.Available) {
+            updater.downloadUpdate(checkResult.info) {}
+        }
     }
 
     companion object {

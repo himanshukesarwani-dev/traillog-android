@@ -11,13 +11,17 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.traillog.steps.data.AppUpdateManager
+import com.traillog.steps.data.AppUpdateUiState
 import com.traillog.steps.data.CloudConfig
 import com.traillog.steps.data.DailyStepEntry
+import com.traillog.steps.data.InstallLaunchResult
 import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.LiveWalkSnapshot
 import com.traillog.steps.data.MemberRoute
 import com.traillog.steps.data.OverallAnalytics
 import com.traillog.steps.data.PermissionReadiness
+import com.traillog.steps.data.ReleaseUpdateInfo
 import com.traillog.steps.data.SocialGroup
 import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.StepRepository
@@ -53,6 +57,7 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = StepRepository.getInstance(application)
     private val syncClient = SupabaseSyncClient()
+    private val updateManager = AppUpdateManager(application)
 
     val entries: StateFlow<List<DailyStepEntry>> = repository.entries
     val walks: StateFlow<List<WalkSession>> = repository.walks
@@ -114,9 +119,20 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     private val _roomMapOpen = MutableStateFlow(false)
     val roomMapOpen: StateFlow<Boolean> = _roomMapOpen.asStateFlow()
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateUiState>(
+        AppUpdateUiState.UpToDate(updateManager.currentInstalledVersionLabel())
+    )
+    val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
+
+    private val _autoUpdateEnabled = MutableStateFlow(updateManager.isAutoUpdateEnabled())
+    val autoUpdateEnabled: StateFlow<Boolean> = _autoUpdateEnabled.asStateFlow()
+
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
     private var realtimePollingJob: Job? = null
 
     init {
+        updateManager.cleanupStaleUpdatesIfInstalled()
         viewModelScope.launch {
             repository.entries.collect { currentEntries ->
                 rehydrateCachedOwnRows(currentEntries, repository.walks.value, repository.liveWalk.value)
@@ -198,6 +214,65 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleStreakReminder(enabled: Boolean) {
         repository.setStreakReminderEnabled(enabled)
+    }
+
+    fun toggleAutoUpdate(enabled: Boolean) {
+        updateManager.setAutoUpdateEnabled(enabled)
+        _autoUpdateEnabled.value = enabled
+        if (enabled) {
+            checkForAppUpdatesIfNeeded(force = false)
+        }
+    }
+
+    fun checkForAppUpdatesIfNeeded(force: Boolean = false) {
+        if (!force && !updateManager.shouldRunAutoCheck()) return
+        if (updateCheckJob?.isActive == true || updateDownloadJob?.isActive == true) return
+        updateCheckJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateUiState.Checking
+            updateManager.checkForUpdate()
+                .onSuccess { state ->
+                    _appUpdateState.value = state
+                    if (state is AppUpdateUiState.Available && (force || updateManager.isAutoUpdateEnabled())) {
+                        downloadAppUpdate(state.info)
+                    }
+                }
+                .onFailure { err ->
+                    _appUpdateState.value = if (force) {
+                        AppUpdateUiState.Error(err.message ?: "Could not check for updates")
+                    } else {
+                        AppUpdateUiState.UpToDate(updateManager.currentInstalledVersionLabel())
+                    }
+                }
+        }
+    }
+
+    fun downloadAppUpdate(info: ReleaseUpdateInfo) {
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateUiState.Downloading(info, 0)
+            updateManager.downloadUpdate(info) { pct ->
+                _appUpdateState.value = AppUpdateUiState.Downloading(info, pct)
+            }.onSuccess { file ->
+                _appUpdateState.value = AppUpdateUiState.ReadyToInstall(info, file.absolutePath)
+            }.onFailure { err ->
+                _appUpdateState.value = AppUpdateUiState.Error(err.message ?: "Update download failed")
+            }
+        }
+    }
+
+    fun installReadyUpdate(activityContext: Context): InstallLaunchResult {
+        val current = _appUpdateState.value as? AppUpdateUiState.ReadyToInstall ?: return InstallLaunchResult.MISSING_FILE
+        val res = updateManager.launchApkInstaller(activityContext, current.info, current.apkPath)
+        if (res == InstallLaunchResult.MISSING_FILE) {
+            downloadAppUpdate(current.info)
+        }
+        return res
+    }
+
+    fun canRequestPackageInstalls(): Boolean = updateManager.canRequestPackageInstalls()
+
+    fun openUnknownSourcesSettings(activityContext: Context) {
+        updateManager.openUnknownSourcesPermissionSettings(activityContext)
     }
 
     fun buildCsvExport(): String = repository.exportCsv()

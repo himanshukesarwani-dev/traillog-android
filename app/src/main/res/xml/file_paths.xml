@@ -3,4 +3,7 @@
     <cache-path
         name="shared_walk_cards"
         path="share/" />
+    <cache-path
+        name="app_updates"
+        path="updates/" />
 </paths>

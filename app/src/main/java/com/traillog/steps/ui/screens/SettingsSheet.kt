@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.traillog.steps.data.AppUpdateUiState
 import com.traillog.steps.data.CloudConfig
 import com.traillog.steps.data.PermissionReadiness
 import com.traillog.steps.ui.theme.TrailPalette
@@ -67,12 +70,16 @@ fun SettingsSheet(
     trackingEnabled: Boolean,
     darkTheme: Boolean,
     streakReminderEnabled: Boolean,
+    autoUpdateEnabled: Boolean,
+    appUpdateState: AppUpdateUiState,
     readiness: PermissionReadiness,
     cloudConfig: CloudConfig,
     onDismiss: () -> Unit,
     onToggleTracking: (Boolean) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onToggleStreakReminder: (Boolean) -> Unit,
+    onToggleAutoUpdate: (Boolean) -> Unit,
+    onCheckOrApplyUpdate: () -> Unit,
     onOpenGoalEditor: () -> Unit,
     onOpenCloudSetup: () -> Unit,
     onExportJson: () -> Unit,
@@ -89,6 +96,7 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp)
         ) {
@@ -235,6 +243,57 @@ fun SettingsSheet(
                     onOpenTrackingHealth()
                 }
             )
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Update",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TrailPalette.InkPrimary
+                    )
+                    Text(
+                        text = "Check & download new releases",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+                Switch(
+                    checked = autoUpdateEnabled,
+                    onCheckedChange = onToggleAutoUpdate,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TrailPalette.PuttyGround,
+                        checkedTrackColor = TrailPalette.InkPrimary,
+                        uncheckedThumbColor = TrailPalette.InkSecondary,
+                        uncheckedTrackColor = TrailPalette.StoneSurface
+                    )
+                )
+            }
+            HorizontalDivider(color = TrailPalette.RuleLine)
+
+            val (updateValue, updateColor) = when (appUpdateState) {
+                AppUpdateUiState.Checking -> "Checking..." to TrailPalette.InkSecondary
+                is AppUpdateUiState.UpToDate -> "${appUpdateState.versionLabel} · Check" to TrailPalette.InkSecondary
+                is AppUpdateUiState.Available -> "Update available" to TrailPalette.FitBlue
+                is AppUpdateUiState.Downloading -> "Downloading ${appUpdateState.progressPct}%" to TrailPalette.FitBlue
+                is AppUpdateUiState.ReadyToInstall -> "Ready · Install" to TrailPalette.FitEmerald
+                is AppUpdateUiState.Error -> "Retry check" to TrailPalette.CrimsonError
+                AppUpdateUiState.Idle -> "Check now" to TrailPalette.InkSecondary
+            }
+            SettingsRow(
+                label = "App Updates",
+                value = updateValue,
+                valueColor = updateColor,
+                onClick = {
+                    onCheckOrApplyUpdate()
+                }
+            )
         }
     }
 }
@@ -257,6 +316,7 @@ fun TrackingHealthSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp)
         ) {

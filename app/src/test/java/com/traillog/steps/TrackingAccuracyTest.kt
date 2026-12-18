@@ -1,5 +1,6 @@
 package com.traillog.steps
 
+import com.traillog.steps.data.AppUpdateManager
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.LiveWalkSnapshot
@@ -1002,5 +1003,53 @@ class TrackingAccuracyTest {
                 currentStreak = 4
             )
         )
+    }
+
+    @Test
+    fun appUpdateEvaluationDetectsNewDigestAndNewTagWithoutFalseDowngrade() {
+        val remoteDigest = AppUpdateManager.normalizeSha256Digest(
+            "sha256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        )
+        assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", remoteDigest)
+        assertEquals("", AppUpdateManager.normalizeSha256Digest("invalid-digest"))
+
+        // Exact same APK installed -> up to date
+        assertFalse(
+            AppUpdateManager.evaluateUpdateAvailable(
+                remoteTag = "v1.1.0",
+                localVersion = "1.1.0",
+                remoteSha256 = remoteDigest,
+                localSha256 = remoteDigest
+            )
+        )
+
+        // Newer upload on same tag -> update available
+        assertTrue(
+            AppUpdateManager.evaluateUpdateAvailable(
+                remoteTag = "v1.1.0",
+                localVersion = "1.1.0",
+                remoteSha256 = remoteDigest,
+                localSha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            )
+        )
+
+        // Already triggered and installed cleanly after trigger time -> up to date
+        assertFalse(
+            AppUpdateManager.evaluateUpdateAvailable(
+                remoteTag = "v1.1.0",
+                localVersion = "1.1.0",
+                remoteSha256 = remoteDigest,
+                localSha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                lastTriggeredDigest = remoteDigest,
+                lastTriggeredAtMs = 1_700_000_000_000L,
+                packageLastUpdateMs = 1_700_000_030_000L
+            )
+        )
+
+        // Higher semver tag -> update available; lower semver -> never downgrade
+        assertTrue(AppUpdateManager.evaluateUpdateAvailable("v1.2.0", "1.1.0", "", ""))
+        assertFalse(AppUpdateManager.evaluateUpdateAvailable("v1.1.0", "1.2.0", remoteDigest, "aaaa"))
+        assertTrue(AppUpdateManager.compareSemver("v1.2.1", "1.2.0") > 0)
+        assertEquals(0, AppUpdateManager.compareSemver("v1.1.0", "1.1.0"))
     }
 }
