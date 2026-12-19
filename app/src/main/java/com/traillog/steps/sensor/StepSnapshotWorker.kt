@@ -23,6 +23,7 @@ import com.traillog.steps.MainActivity
 import com.traillog.steps.R
 import com.traillog.steps.data.AppUpdateManager
 import com.traillog.steps.data.AppUpdateUiState
+import com.traillog.steps.data.ReleaseUpdateInfo
 import com.traillog.steps.data.StepMetricsCalculator
 import com.traillog.steps.data.StepRepository
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -122,26 +123,6 @@ class StepSnapshotWorker(
         )
         if (!shouldSend) return
 
-        val hasNotifPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                applicationContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-        if (!hasNotifPerm) return
-
-        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            REMINDER_CHANNEL_ID,
-            "Streak Saver Reminders",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Evening nudge when you are close to keeping your daily step streak alive."
-        }
-        manager.createNotificationChannel(channel)
-
         val nf = NumberFormat.getIntegerInstance()
         val remaining = (dailyGoal - todaySteps).coerceAtLeast(1)
         val title = if (currentStreak >= 1) {
@@ -151,17 +132,105 @@ class StepSnapshotWorker(
         }
         val body = "${nf.format(remaining)} steps left to reach ${nf.format(dailyGoal)} steps today."
 
+        val posted = postNotification(
+            channelId = REMINDER_CHANNEL_ID,
+            channelName = "Streak Saver Reminders",
+            channelDescription = "Evening nudge when you are close to keeping your daily step streak alive.",
+            notificationId = REMINDER_NOTIFICATION_ID,
+            requestCode = 104,
+            title = title,
+            body = body
+        )
+        if (posted) {
+            repository.markStreakReminderSentForDate(todayKey)
+        }
+    }
+
+    private suspend fun maybePreloadAppUpdateInBackground() {
+        val updater = AppUpdateManager(applicationContext)
+        updater.cleanupStaleUpdatesIfInstalled()
+        if (!updater.shouldRunAutoCheck()) return
+        val readyInfo: ReleaseUpdateInfo = when (val checkResult = updater.checkForUpdate().getOrNull()) {
+            is AppUpdateUiState.ReadyToInstall -> checkResult.info
+            is AppUpdateUiState.Available -> {
+                updater.downloadUpdate(checkResult.info) {}.getOrNull() ?: return
+                checkResult.info
+            }
+            else -> return
+        }
+        maybeNotifyUpdateReady(updater, readyInfo)
+    }
+
+    private fun maybeNotifyUpdateReady(updater: AppUpdateManager, info: ReleaseUpdateInfo) {
+        val updateKey = AppUpdateManager.updateNotificationKey(info)
+        val shouldNotify = AppUpdateManager.shouldNotifyUpdateReady(
+            hasPermission = hasNotificationPermission(),
+            lastNotifiedKey = updater.getNotifiedUpdateKey(),
+            updateKey = updateKey
+        )
+        if (!shouldNotify) return
+
+        val posted = postNotification(
+            channelId = UPDATE_CHANNEL_ID,
+            channelName = "App Updates",
+            channelDescription = "Notifies you when a new Walk Karo Doston update is downloaded and ready.",
+            notificationId = UPDATE_NOTIFICATION_ID,
+            requestCode = 105,
+            title = "New update ready",
+            body = "Tap to install the latest Walk Karo Doston update.",
+            applyReadyUpdate = true
+        )
+        if (posted) {
+            updater.markUpdateNotifiedForKey(updateKey)
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun postNotification(
+        channelId: String,
+        channelName: String,
+        channelDescription: String,
+        notificationId: Int,
+        requestCode: Int,
+        title: String,
+        body: String,
+        applyReadyUpdate: Boolean = false
+    ): Boolean {
+        if (!hasNotificationPermission()) return false
+        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return false
+        val channel = NotificationChannel(
+            channelId,
+            channelName,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = channelDescription
+        }
+        manager.createNotificationChannel(channel)
+
         val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (applyReadyUpdate) {
+                putExtra(AppUpdateManager.EXTRA_INSTALL_READY_UPDATE, true)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
-            104,
+            requestCode,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(applicationContext, REMINDER_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_stat_traillog)
             .setContentTitle(title)
             .setContentText(body)
@@ -169,24 +238,16 @@ class StepSnapshotWorker(
             .setContentIntent(pendingIntent)
             .build()
 
-        manager.notify(REMINDER_NOTIFICATION_ID, notification)
-        repository.markStreakReminderSentForDate(todayKey)
-    }
-
-    private suspend fun maybePreloadAppUpdateInBackground() {
-        val updater = AppUpdateManager(applicationContext)
-        updater.cleanupStaleUpdatesIfInstalled()
-        if (!updater.shouldRunAutoCheck()) return
-        val checkResult = updater.checkForUpdate().getOrNull() ?: return
-        if (checkResult is AppUpdateUiState.Available) {
-            updater.downloadUpdate(checkResult.info) {}
-        }
+        manager.notify(notificationId, notification)
+        return true
     }
 
     companion object {
         private const val WORK_NAME = "traillog_step_snapshot"
         private const val REMINDER_CHANNEL_ID = "traillog_streak_reminder"
         private const val REMINDER_NOTIFICATION_ID = 1002
+        private const val UPDATE_CHANNEL_ID = "traillog_app_updates"
+        private const val UPDATE_NOTIFICATION_ID = 1003
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<StepSnapshotWorker>(

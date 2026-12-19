@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.traillog.steps.data.AppUpdateManager
 import com.traillog.steps.data.AppUpdateUiState
 import com.traillog.steps.data.InstallLaunchResult
 import com.traillog.steps.data.MemberRoute
@@ -167,6 +168,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(AppUpdateManager.EXTRA_INSTALL_READY_UPDATE, false) == true) {
+            intent.removeExtra(AppUpdateManager.EXTRA_INSTALL_READY_UPDATE)
+            viewModel.requestInstallFromNotification()
+        }
         val dataString = intent?.dataString ?: return
         if (dataString.contains("/join") || dataString.contains("traillog://join")) {
             viewModel.handleDeepLinkInvite(dataString)
@@ -193,6 +198,7 @@ private fun TrailLogRoot(
     val streakReminderEnabled by viewModel.streakReminderEnabled.collectAsState()
     val appUpdateState by viewModel.appUpdateState.collectAsState()
     val autoUpdateEnabled by viewModel.autoUpdateEnabled.collectAsState()
+    val pendingUpdateInstallPrompt by viewModel.pendingUpdateInstallPrompt.collectAsState()
     val readiness by viewModel.readiness.collectAsState()
 
     val cloudConfig by viewModel.cloudConfig.collectAsState()
@@ -326,9 +332,13 @@ private fun TrailLogRoot(
         }
     }
 
-    LaunchedEffect(appUpdateState, autoUpdateEnabled) {
+    LaunchedEffect(appUpdateState, autoUpdateEnabled, pendingUpdateInstallPrompt) {
         val ready = appUpdateState as? AppUpdateUiState.ReadyToInstall
-        if (ready != null && autoUpdateEnabled && autoTriggeredInstallDigest != ready.info.sha256Hex) {
+        if (ready != null && pendingUpdateInstallPrompt) {
+            viewModel.clearPendingUpdateInstallPrompt()
+            autoTriggeredInstallDigest = ready.info.sha256Hex
+            triggerInstall()
+        } else if (ready != null && autoUpdateEnabled && autoTriggeredInstallDigest != ready.info.sha256Hex) {
             autoTriggeredInstallDigest = ready.info.sha256Hex
             if (viewModel.canRequestPackageInstalls()) {
                 viewModel.installReadyUpdate(context)

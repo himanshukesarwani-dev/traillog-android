@@ -127,6 +127,9 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoUpdateEnabled = MutableStateFlow(updateManager.isAutoUpdateEnabled())
     val autoUpdateEnabled: StateFlow<Boolean> = _autoUpdateEnabled.asStateFlow()
 
+    private val _pendingUpdateInstallPrompt = MutableStateFlow(false)
+    val pendingUpdateInstallPrompt: StateFlow<Boolean> = _pendingUpdateInstallPrompt.asStateFlow()
+
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var realtimePollingJob: Job? = null
@@ -234,9 +237,12 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
                     _appUpdateState.value = state
                     if (state is AppUpdateUiState.Available && (force || updateManager.isAutoUpdateEnabled())) {
                         downloadAppUpdate(state.info)
+                    } else if (state !is AppUpdateUiState.ReadyToInstall && state !is AppUpdateUiState.Available) {
+                        _pendingUpdateInstallPrompt.value = false
                     }
                 }
                 .onFailure { err ->
+                    _pendingUpdateInstallPrompt.value = false
                     _appUpdateState.value = if (force) {
                         AppUpdateUiState.Error(err.message ?: "Could not check for updates")
                     } else {
@@ -255,9 +261,21 @@ class StepsViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { file ->
                 _appUpdateState.value = AppUpdateUiState.ReadyToInstall(info, file.absolutePath)
             }.onFailure { err ->
+                _pendingUpdateInstallPrompt.value = false
                 _appUpdateState.value = AppUpdateUiState.Error(err.message ?: "Update download failed")
             }
         }
+    }
+
+    fun requestInstallFromNotification() {
+        _pendingUpdateInstallPrompt.value = true
+        if (_appUpdateState.value !is AppUpdateUiState.ReadyToInstall) {
+            checkForAppUpdatesIfNeeded(force = true)
+        }
+    }
+
+    fun clearPendingUpdateInstallPrompt() {
+        _pendingUpdateInstallPrompt.value = false
     }
 
     fun installReadyUpdate(activityContext: Context): InstallLaunchResult {

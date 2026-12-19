@@ -4,6 +4,7 @@ import com.traillog.steps.data.AppUpdateManager
 import com.traillog.steps.data.DailyStepEntry
 import com.traillog.steps.data.LeaderboardEntry
 import com.traillog.steps.data.LiveWalkSnapshot
+import com.traillog.steps.data.ReleaseUpdateInfo
 import com.traillog.steps.data.RouteLapAnalyzer
 import com.traillog.steps.data.RoutePoint
 import com.traillog.steps.data.SocialGroup
@@ -1072,5 +1073,28 @@ class TrackingAccuracyTest {
             committed += fastFilter.filterCounterDelta(1, wall, hasStepDetector = true)
         }
         assertEquals(4, committed)
+    }
+
+    @Test
+    fun updateReadyNotificationFiresOncePerReleaseKey() {
+        val withSha = ReleaseUpdateInfo(
+            tagName = "v1.1.0",
+            releaseName = "Walk Karo Doston",
+            downloadUrl = "https://example.com/app.apk",
+            htmlUrl = "https://example.com/release",
+            assetSizeBytes = 123456L,
+            sha256Hex = "abc123",
+            updatedAt = "2026-12-19T12:00:00Z"
+        )
+        val withoutSha = withSha.copy(sha256Hex = "")
+
+        assertEquals("abc123", AppUpdateManager.updateNotificationKey(withSha))
+        assertEquals("v1.1.0|2026-12-19T12:00:00Z", AppUpdateManager.updateNotificationKey(withoutSha))
+
+        assertTrue(AppUpdateManager.shouldNotifyUpdateReady(hasPermission = true, lastNotifiedKey = "", updateKey = "abc123"))
+        assertFalse(AppUpdateManager.shouldNotifyUpdateReady(hasPermission = true, lastNotifiedKey = "abc123", updateKey = "abc123"))
+        assertTrue(AppUpdateManager.shouldNotifyUpdateReady(hasPermission = true, lastNotifiedKey = "abc123", updateKey = "def456"))
+        assertFalse(AppUpdateManager.shouldNotifyUpdateReady(hasPermission = false, lastNotifiedKey = "", updateKey = "def456"))
+        assertFalse(AppUpdateManager.shouldNotifyUpdateReady(hasPermission = true, lastNotifiedKey = "", updateKey = ""))
     }
 }
