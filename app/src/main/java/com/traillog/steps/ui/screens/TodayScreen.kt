@@ -237,7 +237,7 @@ fun TodayScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (liveWalk.isRecording && liveWalk.points.size >= 2 && liveWalk.distanceMeters >= 30.0) {
+        if (liveWalk.isRecording && liveWalk.points.size >= 2 && liveWalk.distanceMeters >= 8.0) {
             val liveLapSummary = remember(liveWalk.points.size) {
                 RouteLapAnalyzer.analyze(liveWalk.points)
             }
@@ -339,6 +339,32 @@ fun TodayScreen(
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
+        } else if (liveWalk.isRecording && liveWalk.steps >= 8) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = TrailPalette.StoneSurface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Walking now · locking GPS route...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TrailPalette.FitBlue
+                    )
+                    Text(
+                        text = "${liveWalk.steps} steps",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TrailPalette.InkSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
 
         if (visibleTodayWalks.isEmpty() && !liveWalk.isRecording) {

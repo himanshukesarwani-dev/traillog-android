@@ -64,6 +64,46 @@ class AutoWalkTracker(
     private var highSpeedStrikes = 0
     private var checkedParkResume = false
     private var justResumedFromBreak = false
+    private var prewarmAnchorLocation: Location? = null
+    private var prewarmAnchorTimeMs: Long = 0L
+    private var lastPrewarmAttemptMs: Long = 0L
+
+    @SuppressLint("MissingPermission")
+    fun prewarmStartAnchor(nowMs: Long = System.currentTimeMillis()) {
+        if (isRecording || !hasLocationPermission() || repository.isInVehicle(nowMs)) return
+        if (nowMs - lastPrewarmAttemptMs < 10_000L) return
+        lastPrewarmAttemptMs = nowMs
+
+        val cached = runCatching {
+            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        }.getOrNull()
+        if (cached != null && nowMs - cached.time <= 15_000L && (!cached.hasAccuracy() || cached.accuracy <= MAX_ACCURACY_M)) {
+            if (!cached.hasSpeed() || cached.speed < RIDING_SUSPECT_SPEED_MPS) {
+                prewarmAnchorLocation = cached
+                prewarmAnchorTimeMs = nowMs
+                return
+            }
+        }
+
+        val gmsReady = runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+        if (gmsReady) {
+            runCatching {
+                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                    .addOnSuccessListener { loc ->
+                        val captureNow = System.currentTimeMillis()
+                        if (loc != null &&
+                            (!loc.hasAccuracy() || loc.accuracy <= MAX_ACCURACY_M) &&
+                            (!loc.hasSpeed() || loc.speed < RIDING_SUSPECT_SPEED_MPS)
+                        ) {
+                            prewarmAnchorLocation = loc
+                            prewarmAnchorTimeMs = captureNow
+                        }
+                    }
+            }
+        }
+    }
 
     private val idleChecker = object : Runnable {
         override fun run() {
@@ -227,11 +267,34 @@ class AutoWalkTracker(
         activeWalkBreaks.clear()
 
         acquireWakeLock()
+        seedStartAnchorIfFresh(nowMs)
         startLocationUpdates()
         handler.removeCallbacks(idleChecker)
         handler.postDelayed(idleChecker, IDLE_CHECK_INTERVAL_MS)
         publishLiveState()
         onStateUpdated()
+    }
+
+    private fun seedStartAnchorIfFresh(nowMs: Long) {
+        val anchor = prewarmAnchorLocation ?: return
+        if (nowMs - prewarmAnchorTimeMs > 25_000L) {
+            prewarmAnchorLocation = null
+            return
+        }
+        val ts = if (anchor.time > 0L) anchor.time else nowMs
+        if (ts < walkStartTimeMs - 15_000L) return
+        val accuracy = if (anchor.hasAccuracy()) anchor.accuracy else MAX_ACCURACY_M
+        if (accuracy > MAX_ACCURACY_M) return
+        if (!checkedParkResume && walkPoints.isEmpty()) {
+            checkedParkResume = true
+            tryResumeSameParkWalk(anchor.latitude, anchor.longitude)
+        }
+        val prev = walkPoints.lastOrNull()
+        if (prev == null) {
+            walkPoints.add(RoutePoint(anchor.latitude, anchor.longitude, ts, accuracy))
+            stepsAtLastPoint = walkSteps
+        }
+        prewarmAnchorLocation = null
     }
 
     @SuppressLint("MissingPermission")
@@ -249,7 +312,7 @@ class AutoWalkTracker(
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, GPS_INTERVAL_MS)
             .setMinUpdateIntervalMillis(GPS_MIN_INTERVAL_MS)
             .setMinUpdateDistanceMeters(GPS_MIN_DISTANCE_M)
-            .setWaitForAccurateLocation(true)
+            .setWaitForAccurateLocation(false)
             .build()
 
         runCatching {
@@ -528,17 +591,17 @@ class AutoWalkTracker(
 
     companion object {
         private const val BURST_WINDOW_MS = 20_000L
-        private const val BURST_START_STEPS = 12
-        private const val ACTIVITY_MIN_STEPS_TO_START = 6
+        private const val BURST_START_STEPS = 6
+        private const val ACTIVITY_MIN_STEPS_TO_START = 4
         private const val CADENCE_WINDOW_MS = 12_000L
         private const val IDLE_TIMEOUT_MS = 30_000L
         private const val STILL_EXIT_GRACE_MS = 10_000L
         private const val IDLE_CHECK_INTERVAL_MS = 10_000L
         private const val MAX_STEP_GAP_FOR_POINT_MS = 20_000L
         private const val STALE_PREWALK_TOLERANCE_MS = 5_000L
-        private const val GPS_INTERVAL_MS = 3_000L
-        private const val GPS_MIN_INTERVAL_MS = 2_000L
-        private const val GPS_MIN_DISTANCE_M = 4f
+        private const val GPS_INTERVAL_MS = 2_000L
+        private const val GPS_MIN_INTERVAL_MS = 1_500L
+        private const val GPS_MIN_DISTANCE_M = 3f
         private const val MAX_ACCURACY_M = 18f
         private const val OPEN_SKY_POINT_ACCURACY_M = 9f
         private const val OPEN_SKY_MAX_MEDIAN_ACCURACY_M = 8.0f

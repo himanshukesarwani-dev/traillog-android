@@ -1052,4 +1052,25 @@ class TrackingAccuracyTest {
         assertTrue(AppUpdateManager.compareSemver("v1.2.1", "1.2.0") > 0)
         assertEquals(0, AppUpdateManager.compareSemver("v1.1.0", "1.1.0"))
     }
+
+    @Test
+    fun screenOffHardwareBatchAndFastFourStepStartCommitImmediately() {
+        // 1. Batched pocket wake flush (>= 12 steps) with 0 prior detector pings commits immediately
+        val sleepFilter = HumanStepFilter()
+        val now = 1_798_000_000_000L
+        assertEquals(18, sleepFilter.filterCounterDelta(18, now, hasStepDetector = true))
+
+        // 2. Fast 4-step rhythmic start (~1.6s) commits cleanly on step 4
+        val fastFilter = HumanStepFilter()
+        var uptime = 200_000L
+        var wall = 1_798_000_100_000L
+        var committed = 0
+        for (i in 0 until 4) {
+            uptime += 520L
+            wall += 520L
+            fastFilter.onDetectorStep(uptime, wall)
+            committed += fastFilter.filterCounterDelta(1, wall, hasStepDetector = true)
+        }
+        assertEquals(4, committed)
+    }
 }

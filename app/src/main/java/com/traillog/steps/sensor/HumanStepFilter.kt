@@ -395,11 +395,22 @@ class HumanStepFilter {
         val imuCadenceOk = lastImuSensorTsMs > 0L &&
             imuAnalyzer.isImuCadenceWalking(lastImuSensorTsMs) &&
             pendingCounterSteps >= MIN_IMU_FALLBACK_BATCH
-        if (isCadenceRegular() || imuCadenceOk) {
+        // When the phone was pocketed/screen-off, the SoC sensor hub may flush >= 12 real continuous
+        // walking steps at once without live TYPE_STEP_DETECTOR pulses. Accept it cleanly as long as
+        // live IMU is not reporting stationary desk idle or vehicle vibration chatter.
+        val hardwareCoProcessorWakeBatch = rawDelta >= HARDWARE_WAKE_BATCH_MIN_STEPS &&
+            !isMotionChatterActive() &&
+            !isPhysicallyStill()
+
+        if (isCadenceRegular() || imuCadenceOk || hardwareCoProcessorWakeBatch) {
             gaitVerified = true
             lastVerifiedStepMs = nowMs
             streakStartWallMs = pendingStartMs.takeIf { it > 0L } ?: nowMs
-            val release = clampInitialBurst(pendingCounterSteps)
+            val release = if (hardwareCoProcessorWakeBatch && recentWallTimestampsMs.isEmpty()) {
+                pendingCounterSteps
+            } else {
+                clampInitialBurst(pendingCounterSteps)
+            }
             pendingCounterSteps = 0
             pendingStartMs = 0L
             committedInStreak = release
@@ -411,7 +422,7 @@ class HumanStepFilter {
     private fun clampInitialBurst(steps: Int): Int {
         if (steps <= 0) return 0
         // Cap initial confirmation burst if IMU was actively streaming and saw clearly fewer physical cycles,
-        // or if unverified spikes > max plausible 6-step ramp-up.
+        // or if unverified spikes > max plausible ramp-up.
         val detectorCount = recentWallTimestampsMs.size
         val imuCeiling = if (lastImuSensorTsMs > 0L && imuAnalyzer.hasDenseRecentWindow(lastImuSensorTsMs)) {
             val imuPeaks = imuAnalyzer.recentImuPeakCount(6_000L, lastImuSensorTsMs)
@@ -532,9 +543,10 @@ class HumanStepFilter {
         private const val VERIFIED_GRACE_MS = 4_000L
         private const val POST_STOP_TAIL_LOCK_MS = 1_000L
         private const val PENDING_EXPIRY_MS = 4_500L
-        private const val MIN_CONFIRM_INTERVALS = 4 // 5 rhythmic steps confirms a real walk without carryover bloat
-        private const val MIN_FALLBACK_CONFIRM_STEPS = 6
-        private const val MIN_IMU_FALLBACK_BATCH = 5
+        private const val MIN_CONFIRM_INTERVALS = 3 // 4 rhythmic steps (~1.8s) locks fast while blocking 1-3 bump shakes
+        private const val MIN_FALLBACK_CONFIRM_STEPS = 5
+        private const val MIN_IMU_FALLBACK_BATCH = 4
+        private const val HARDWARE_WAKE_BATCH_MIN_STEPS = 12
         private const val INTERVAL_WINDOW_SIZE = 10
         private const val STEP_WINDOW_SIZE = 24
         private const val MIN_MEAN_INTERVAL_MS = 300.0
